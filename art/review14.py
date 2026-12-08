@@ -113,14 +113,14 @@ def ring_of(kind: str, centre, n: int, r0: float, r1: float, seed: int, phase: f
 # ---------------------------------------------------------------- boards
 
 def boards(r: Review) -> None:
-    kinds = [("BOOST", "boost"), ("SNIPER", "sniper"), ("TURRET", "auto"), ("HULL", "hull"), ("SHIELD", "shield"),
+    kinds = [("BOOST", "boost"), ("SNIPER", "sniper"), ("AUTO CANNON", "auto"), ("HULL", "hull"), ("SHIELD", "shield"),
              ("LASSO", "lasso"), ("RING", "ring"), ("DRILL", "drill"), ("MINE", "mine"), ("REPAIR", "repair")]
     r.board("icons_main", [(lbl, S.tight(T.icon(k))) for lbl, k in kinds], 3, gap=10, zoom=2)
-    sigs = [("MISSILES", "missiles_inf"), ("LASER", "laser"), ("RAGE BEAM", "rampage"), ("INVULN", "invuln"),
+    sigs = [("MISSILES", "missiles_inf"), ("LASER", "laser"), ("STORM", "storm"), ("RAMPAGE", "rampage"), ("INVULN", "invuln"),
             ("NOVA", "supernova"), ("PULSE", "pulse"), ("LASER SENTRY", "sentry_laser"), ("CHAIN", "chain")]
     r.board("icons_sig", [(lbl, S.tight(T.icon(k))) for lbl, k in sigs], 3, gap=12, zoom=2)
 
-    br = T.ship_page({"turret": 1})[2]
+    br = T.ship_page({"auto": 1})[2]
     n1, sig = br.nodes[1], br.nodes[3]
     items = [("OWNED", T.node_box(br.nodes[0], "owned")), ("CAN BUY", T.node_box(n1, "next")),
              ("CAN'T AFFORD", T.node_box(n1, "short")), ("LOCKED", T.node_box(br.nodes[2], "locked")),
@@ -377,7 +377,7 @@ def _rage_scene(W, H, k, bg, f, age, rage_n) -> pix.Scene:
 
 
 def rage_beam(r: Review) -> None:
-    """Option: the turret's signature turns every rampage into a 10 s constant beam you aim like a gun."""
+    """Option: the auto cannon's signature turns every rampage into a 10 s constant beam you aim like a gun."""
     W, H, k = 320, 180, 3
     bg = backdrop(W, H, 91)
     me = (96, 104)
@@ -446,7 +446,7 @@ def rage_beam(r: Review) -> None:
 
 
 def missile_storm(r: Review) -> None:
-    """Option: the turret's signature pours out homing missiles nonstop for the rampage's 10 s."""
+    """Option: the auto cannon's signature pours out homing missiles nonstop for the rampage's 10 s."""
     W, H, k = 320, 180, 3
     bg = backdrop(W, H, 97)
     me = (96, 104)
@@ -756,7 +756,7 @@ def laser_sentry(r: Review) -> None:
 
 # ---------------------------------------------------------------- mocks
 
-SHIP_OWNED = {"boost": 1, "sniper": 2, "turret": 1, "hull": 1, "shield": 0}
+SHIP_OWNED = {"boost": 1, "sniper": 2, "auto": 1, "hull": 1, "shield": 0}
 BASE_OWNED = {"mining": 3, "sentries": 2}
 
 

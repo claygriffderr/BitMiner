@@ -137,6 +137,8 @@ def icon(kind: str, greyed: bool = False) -> Image.Image:
         img = pix.pad(hud.item_icon("missiles"), (15, 15))
         inf = pix.from_grid(ICONS["infinite"], _LEGEND)
         img.alpha_composite(inf, (4, 10))
+    elif kind == "storm":
+        img = pix.recolor(pix.pad(hud.item_icon("missiles"), (15, 15)), ION_TO_RAGE)
     elif kind == "sentry_laser":
         img = S.tight(laser_sentry(0.0, charge=0.6))
     elif kind in ICONS:
@@ -240,15 +242,15 @@ def ship_page(owned: dict[str, int]) -> list[Branch]:
             Node("missiles_inf", "MISSILES", "", SIG // 2, "UNLIMITED MISSILES", "SALVOS OF 6 THAT RELOAD ON THEIR OWN. NOTHING TO BUY.", signature=True),
             Node("laser", "LASER", "", SIG // 2, "LASER", "CHARGE 1.2 S, THEN A 4 S BEAM THAT ERASES SMALL SHIPS. SPIN WITH IT.", signature=True),
         ], owned.get("sniper", 0)),
-        Branch("TURRET", "WEAPONS", [
-            Node("auto", "TURRET 1", "+5% CR", L1, "TURRET 1", "THE AUTO CANNON FIRES 14 SHOTS A SECOND, FROM 11.",
+        Branch("AUTO CANNON", "WEAPONS", [
+            Node("auto", "CANNON 1", "+5% CR", L1, "AUTO CANNON 1", "THE AUTO CANNON FIRES 14 SHOTS A SECOND, FROM 11.",
                  bonus_text="EVERY KILL PAYS 5% MORE CREDITS."),
-            Node("auto", "TURRET 2", "+10% CR", L2, "TURRET 2", "18 SHOTS A SECOND.",
+            Node("auto", "CANNON 2", "+10% CR", L2, "AUTO CANNON 2", "18 SHOTS A SECOND.",
                  bonus_text="EVERY KILL PAYS ANOTHER 10% MORE."),
-            Node("auto", "TURRET 3", "+20% CR", L3, "TURRET 3", "24 SHOTS A SECOND.",
+            Node("auto", "CANNON 3", "+20% CR", L3, "AUTO CANNON 3", "24 SHOTS A SECOND.",
                  bonus_text="EVERY KILL PAYS ANOTHER 20% MORE."),
-            Node("rampage", "RAGE BEAM", "", SIG, "RAGE BEAM", "EVERY RAMPAGE ALSO FIRES A CONSTANT BEAM FOR ITS 10 S. AIM IT LIKE A GUN.", signature=True),
-        ], owned.get("turret", 0)),
+            Node("storm", "STORM", "", SIG, "MISSILE STORM", "EVERY RAMPAGE ALSO POURS OUT HOMING MISSILES NONSTOP FOR ITS 10 S.", signature=True),
+        ], owned.get("auto", 0)),
         Branch("HULL", "HEALTH", [
             Node("hull", "HULL 1", "BLK 40%", L1, "HULL 1", "YOUR HULL HOLDS 130, FROM 100.",
                  bonus_text="HITS ON YOUR HULL DO 40% LESS DAMAGE, UP FROM 16%."),
@@ -333,10 +335,10 @@ DETAIL_Y, DETAIL_H = 254, 74
 NODE_W, NODE_H = 84, 26                              # main upgrade
 BONUS_W, BONUS_H = 64, 15                            # its bonus, hung underneath
 LINK = 10                                            # main -> bonus line
-SLOT = 100                                           # node pitch
-NODES_X = 104                                        # first node, in window coordinates
+SLOT = 98                                            # node pitch
+NODES_X = 110                                        # first node, in window coordinates
 TRUNK_X = 12
-CHIP_X, CHIP_W = 24, 64                              # branch label
+CHIP_X, CHIP_W = 24, 72                              # branch label
 ROW_GAP = 14
 GROUP_H = 14
 

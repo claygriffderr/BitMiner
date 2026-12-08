@@ -51,7 +51,7 @@ def build(dest: Path) -> Path:
 </figure>"""
 
     def option(rec: bool, title: str, media: str, text: str) -> str:
-        chip = '<span class="chip">Recommended</span>' if rec else ""
+        chip = '<span class="chip">Picked</span>' if rec else ""
         return f"""<div class="option{' rec' if rec else ''}">{chip}<h3>{esc(title)}</h3><div class="imgs">{media}</div><p class="muted">{text}</p></div>"""
 
     def gif(name: str, alt: str) -> str:
@@ -60,11 +60,11 @@ def build(dest: Path) -> Path:
 
     rage_q = f"""
 <div class="panel decision" id="q-rampage">
-  <div class="q"><span class="num">1</span><h3>What does the turret's Rampage unlock add?</h3></div>
-  <p class="muted">Every player now gets the rampage at the chain cap: the payout plus 10 s of double speed, healing and damage. The turret's signature adds one more thing on top. All three are drawn at the same moment of a rampage so you can compare.</p>
+  <div class="q"><span class="num">1</span><h3>What does the auto cannon's Rampage unlock add? Picked: missile storm</h3></div>
+  <p class="muted">Every player now gets the rampage at the chain cap: the payout plus 10 s of double speed, healing and damage. The auto cannon's signature adds one more thing on top. You picked B, the missile storm, as the more intense and more unique of the three. All three are drawn at the same moment of a rampage so you can compare.</p>
   <div class="options">
-    {option(True, "A. Rage beam", gif("rage_beam", "Rage beam: a constant orange-red beam sweeping a swarm during a rampage"), "A constant orange-red beam for the whole 10 s that you aim like a gun. It's the most dramatic of the three and still different from the sniper's laser, which charges, runs out and is cyan. Shots it crosses are erased, like the laser.")}
-    {option(False, "B. Missile storm", gif("missile_storm", "Missile storm: homing missiles pouring out during a rampage"), "Homing missiles pour out from both sides nonstop for the 10 s, on top of your turret. Strong against a spread-out swarm, but it overlaps with the sniper's unlimited missiles.")}
+    {option(False, "A. Rage beam", gif("rage_beam", "Rage beam: a constant orange-red beam sweeping a swarm during a rampage"), "A constant orange-red beam for the whole 10 s that you aim like a gun. It's the most dramatic of the three and still different from the sniper's laser, which charges, runs out and is cyan. Shots it crosses are erased, like the laser.")}
+    {option(True, "B. Missile storm (picked)", gif("missile_storm", "Missile storm: homing missiles pouring out during a rampage"), "Homing missiles pour out from both sides nonstop for the 10 s, on top of your auto cannon. Strong against a spread-out swarm, but it overlaps with the sniper's unlimited missiles.")}
     {option(False, "C. Enemies flee", "", "The original plan: every enemy turns and runs for 10 s and none of them fire. Safer than A or B but less of a power trip, now that the rampage already doubles your power.")}
   </div>
 </div>"""
@@ -89,7 +89,7 @@ def build(dest: Path) -> Path:
 <header>
   <span class="eyebrow">Sprint 14 · Upgrade tree · Round 2</span>
   <h1>Upgrade tree art</h1>
-  <p class="lead">Round 2, after your notes. The tree is now a full-screen page that pauses the game, with more room, one grid for everything, and every bonus in its own box hung under the upgrade it comes with. Buying an upgrade sends a glow round its box and down the line to light the bonus. The rampage now belongs to everyone and burns orange-red, and the turret's unlock is up for a pick.</p>
+  <p class="lead">Round 2, after your notes. The tree is now a full-screen page that pauses the game, with more room, one grid for everything, and every bonus in its own box hung under the upgrade it comes with. Buying an upgrade sends a glow round its box and down the line to light the bonus. The rampage now belongs to everyone and burns orange-red, and the auto cannon's unlock adds a missile storm.</p>
   <nav class="jump" aria-label="Sections">
     <a href="#changed">What changed</a><a href="#tree">The tree</a><a href="#buying">Buying</a><a href="#rampage">Rampage</a>
     <a href="#decisions">Your decision</a><a href="#pieces">Boxes and icons</a><a href="#moves">Other power moves</a><a href="#keys">Keys</a><a href="#next">What's next</a>
@@ -104,7 +104,7 @@ def build(dest: Path) -> Path:
       <li>It sits in a scrolling window, so branches get room to breathe: wider boxes, wider gaps, group headings, and a hub with a trunk on the left.</li>
       <li>Every bonus is its own box under its upgrade, joined by a line, and you can pick it to read about it.</li>
       <li>Buying an upgrade runs a glow round its box and down the line, then lights the bonus.</li>
-      <li>Rampage is orange-red. At the chain cap the chain bar and the screen's edges turn the same orange-red, and for 10 s your speed, healing and damage double. That's for everyone; the turret's unlock adds one more thing (your pick below).</li>
+      <li>Rampage is orange-red. At the chain cap the chain bar and the screen's edges turn the same orange-red, and for 10 s your speed, healing and damage double. That's for everyone; the auto cannon's unlock adds a missile storm.</li>
     </ul>
   </div>
 </section>
@@ -157,8 +157,8 @@ def build(dest: Path) -> Path:
   </div>
   <div class="grid">
     {t("sprites", "node_states", "Box states", "84×26 and 64×15 px", "Owned upgrades are lit cyan and say OWNED. The next one you can buy has a bright blinking edge and a gold price. Next but too expensive: a dim edge and a grey price. Locked: dark and grey. Signature unlocks get a second frame and bright corners. Bonus boxes are dark until their upgrade is bought, then lit; the picked box gets a white frame.", wide=True)}
-    {t("sprites", "icons_main", "Upgrade icons", "13 px", "Today's icons for boost, sniper, turret (auto cannon), shield, lasso, ring, drill, mine and repair, plus a new one for the hull: your ship's plating with a cyan cross.", wide=True)}
-    {t("sprites", "icons_sig", "Signature icons", "13 to 17 px", "Unlimited missiles, the laser, the rage beam (now orange-red), invulnerability, supernova, ring pulse, the laser sentry, and the chain for the HUD.", wide=True)}
+    {t("sprites", "icons_main", "Upgrade icons", "13 px", "Today's icons for boost, sniper, auto cannon, shield, lasso, ring, drill, mine and repair, plus a new one for the hull: your ship's plating with a cyan cross.", wide=True)}
+    {t("sprites", "icons_sig", "Signature icons", "13 to 17 px", "Unlimited missiles, the laser, the missile storm and rampage (both orange-red), invulnerability, supernova, ring pulse, the laser sentry, and the chain for the HUD.", wide=True)}
   </div>
 </section>
 
@@ -189,7 +189,7 @@ def build(dest: Path) -> Path:
 <section id="next">
   <div class="panel next">
     <h2>What's next</h2>
-    <p>Once you've picked the rampage unlock and signed off, sprint 14 builds the tree into the game: the tree data file and the full-screen tree that pauses the game, every main upgrade and bonus, kill pay, chains and the rampage, unlimited missiles, single-type sentries with shared upgrades, drills with no limit, and the tougher self-mending ring. The power moves come in the next two sprints. Every number goes in the data files and the in-game tuning menu.</p>
+    <p>Signed off 2026-12-08: sprint 14 builds the tree into the game: the tree data file and the full-screen tree that pauses the game, every main upgrade and bonus, kill pay, chains and the rampage, unlimited missiles, single-type sentries with shared upgrades, drills with no limit, and the tougher self-mending ring. The power moves come in the next two sprints. Every number goes in the data files and the in-game tuning menu.</p>
     <p class="muted">Everything here is drawn by code in the repo, so changes are quick. The source is in <code>art/tree.py</code>.</p>
   </div>
 </section>
