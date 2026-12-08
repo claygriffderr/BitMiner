@@ -1,7 +1,7 @@
 """Secure the Base: the big map, home base and its space station, your drills and the mothership's waves.
 
 Everything the combat sandbox has (WASD, mouse, 1 to 4, P, Tab), plus F to set a drill on the
-asteroid next to you, E at the station to open its shop (E or Esc closes it), Shift to boost, G
+asteroid next to you, E at the station to open the upgrade tree (the game pauses; E or Esc closes it), Shift to boost, G
 (held) to lay mines, R to place a sentry (inside your collector ring, to mount it there), Q to grab
 or let go of an asteroid with the lasso, T (hold, then let go) to place the collector ring, and N
 to call the next wave now. = adds test credits
@@ -18,15 +18,13 @@ from ..combat.campaign import Campaign, autopilot
 from ..flight import Controls
 from ..graphics.renderer import VIEW
 from ..ui.campaign_hud import CampaignHud
-from ..ui import station_screen
-from ..combat.shop import SENTRY_ITEMS
-from ..ui.station_screen import StationScreen
+from ..ui.tree_screen import TreeScreen
 from .sandbox import SandboxView
 
-PAGE_KEYS = {arcade.key.KEY_1: 0, arcade.key.KEY_2: 1, arcade.key.KEY_3: 2}
-PICK_KEYS = {arcade.key.W: -1, arcade.key.UP: -1, arcade.key.S: 1, arcade.key.DOWN: 1}
+PAGE_KEYS = {arcade.key.KEY_1: 0, arcade.key.KEY_2: 1}
+PICK_KEYS = {arcade.key.W: (0, -1), arcade.key.UP: (0, -1), arcade.key.S: (0, 1), arcade.key.DOWN: (0, 1),
+             arcade.key.A: (-1, 0), arcade.key.LEFT: (-1, 0), arcade.key.D: (1, 0), arcade.key.RIGHT: (1, 0)}
 BUY_KEYS = (arcade.key.ENTER, arcade.key.RETURN, arcade.key.NUM_ENTER, arcade.key.SPACE)
-TIER_KEYS = {arcade.key.A: -1, arcade.key.LEFT: -1, arcade.key.D: 1, arcade.key.RIGHT: 1}
 BOOST_KEYS = (arcade.key.LSHIFT, arcade.key.RSHIFT)
 TEST_CREDIT_KEYS = (arcade.key.EQUAL, arcade.key.PLUS, arcade.key.NUM_ADD)
 
@@ -41,7 +39,7 @@ class CampaignView(SandboxView):
         self._lasso = False
         self.held: set[int] = set()       # Shift, G and T, while held
         self._size = None
-        self.station = StationScreen(window.textures)
+        self.station = TreeScreen(window.textures)
         super().__init__(window)
 
     def make_game(self) -> Campaign:
@@ -105,14 +103,9 @@ class CampaignView(SandboxView):
         elif key in PAGE_KEYS:
             st.pick_page(PAGE_KEYS[key])
         elif key in PICK_KEYS:
-            st.move(PICK_KEYS[key])
+            st.move(*PICK_KEYS[key])
         elif key in BUY_KEYS:
-            game.shop.buy(st.item)
-        elif key in TIER_KEYS and st.item in SENTRY_ITEMS:
-            game.shop.pick_tier(st.item, game.shop.tier[st.item] + TIER_KEYS[key])
-        elif key == arcade.key.P:
-            self.paused = not self.paused
-            self.hud.show_paused(self.paused)
+            st.buy(game)
         elif key in TEST_CREDIT_KEYS:
             self._test_credits()
         return True
@@ -134,19 +127,15 @@ class CampaignView(SandboxView):
         if game.station_open:
             w = self.window
             if button == arcade.MOUSE_BUTTON_LEFT and not w.panel.contains(*w.mouse):
-                hit = self.station.click(*w.mouse)
-                item = self.station.item
-                if hit == "buy":
-                    game.shop.buy(item)
-                elif hit and hit.startswith("tier") and item in SENTRY_ITEMS:
-                    game.shop.pick_tier(item, int(hit[4:]))
+                if self.station.click(game, *w.mouse) == "buy":
+                    self.station.buy(game)
             return
         super().on_mouse_press(x, y, button, modifiers)
 
     def on_mouse_scroll(self, x, y, scroll_x, scroll_y):
-        if self.sb.station_open:
+        if self.sb.station_open and not self.window.panel.contains(*self.window.mouse):
             if scroll_y:
-                self.station.move(-1 if scroll_y > 0 else 1)
+                self.station.wheel(scroll_y)
             return True
         return super().on_mouse_scroll(x, y, scroll_x, scroll_y)
 
@@ -182,21 +171,15 @@ class CampaignView(SandboxView):
             self.hud.notice(f"MAP SIZE {self._size:.0f}X ON THE NEXT NEW GAME (BACKSPACE)")
         return events
 
-    def camera_hold(self):
-        """While docked the view slides over so the station and your ship sit in the open space
-        left of the station screen."""
-        if not self.sb.station_open:
-            return None
-        ship, base = self.sb.stage.ship, self.sb.base
-        return base.x + VIEW[0] / 2 - station_screen.LEFT / 2 - ship.x, base.y - ship.y
-
     def advance(self, dt: float) -> None:
         super().advance(dt)
         self.hud.place_pops(dt, self.view_centre())
         self.station.update(self.sb, self.clock)
+        earned = self.sb.economy.earned
+        self.window.panel.set_income(f"KILLS {earned['kills'] + earned['payouts']:,}  MINING {earned['mining']:,}")
         if self.sb.station_open:
             w = self.window
-            over = self.station.click_test(*w.mouse) or w.panel.contains(*w.mouse)
+            over = True
             self.hud.set_cursor(*w.mouse, over, w.mouse_inside or bool(self.args.smoke))
 
     def place_arrows(self) -> None:
@@ -207,7 +190,8 @@ class CampaignView(SandboxView):
 
     def draw_ui(self) -> None:
         w = self.window
-        self.hud.draw()
+        if not self.sb.station_open:
+            self.hud.draw()            # the tree covers the screen; the paused game shows through it
         self.station.draw()
         w.panel.draw()
         if w.mouse_inside or self.args.smoke:

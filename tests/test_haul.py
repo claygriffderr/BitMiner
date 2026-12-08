@@ -6,7 +6,7 @@ import pytest
 
 from bitminer.combat.campaign import Campaign
 from bitminer.combat.haul import FIELD_R, INNER, MOUNT_DIRS, MOUNT_R, RING_HOOP, RING_RADIUS, Haul
-from bitminer.combat.shop import PAGE_ITEMS
+from bitminer.combat.tree import nodes
 from bitminer.combat.specs import DRILLS, HAUL, SHOP
 from bitminer.combat.stage import Shot, dist
 from bitminer.field import wrap_delta
@@ -14,7 +14,7 @@ from bitminer.flight import Controls
 from bitminer.settings import Tuning
 
 DT = 1 / 60
-LASSO = SHOP["upgrades"]["lasso"]
+LASSO = SHOP["lasso"]
 RING = SHOP["items"]["ring"]
 
 
@@ -24,6 +24,12 @@ class Quiet:
 
     def emit(self, *a, **k):
         pass
+
+
+def set_lasso(game: Campaign, level: int) -> None:
+    """Own the mining branch's first `level` nodes (its lassos) for free."""
+    game.tree.owned["mining"] = level
+    game.gear.apply()
 
 
 def campaign(credits: int = 0, **tuning) -> Campaign:
@@ -72,19 +78,15 @@ def towed_gap(game: Campaign) -> float:
 # ------------------------------------------------------------ the lasso
 
 
-def test_two_lassos_small_then_large_for_what_the_three_cost():
-    """Clay, 2026-12-07: the old small lasso goes, its price joins the medium one's as the new small
-    lasso, and the large one stays: 1,200 then 900, the same 2,100 in all."""
+def test_the_mining_branch_brings_the_small_lasso_then_the_large_one():
+    """Clay, 2026-12-07: two lassos, small (all rocks but the biggest) and large (all). Since sprint 14
+    they are the mining branch's first two nodes."""
     game = campaign(10_000)
-    assert LASSO["prices"] == [1200, 900] and sum(LASSO["prices"]) == 500 + 700 + 900
     assert LASSO["names"] == ["SMALL", "LARGE"]
-    assert "lasso" in PAGE_ITEMS["tools"] and "ring" in PAGE_ITEMS["tools"]
-    for lv, price in enumerate(LASSO["prices"], start=1):
-        o = game.shop.offer("lasso")
-        assert o.upgrade and o.price == price
-        assert game.shop.buy("lasso") and game.gear.level("lasso") == lv
-    assert game.shop.offer("lasso").blocked == "MAX"
-    assert game.credits == 10_000 - 2100
+    assert [n.get("lasso") for n in nodes("mining")[:2]] == [1, 2]
+    for lv in (1, 2):
+        assert game.shop.buy("mining") and game.gear.level("lasso") == lv
+    assert game.credits == 10_000 - sum(n["price"] for n in nodes("mining")[:2])
     assert Haul.level_name(1) == "SMALL LASSO" and Haul.level_name(2) == "LARGE LASSO"
 
 
@@ -103,7 +105,7 @@ def test_q_needs_a_lasso_and_something_in_reach():
     i = rock(game, x + 60, y, 24)
     events = step(game, lasso=True)
     assert ("lasso", "none") in events and game.haul.rock < 0
-    game.gear.levels["lasso"] = 1
+    set_lasso(game, 1)
     game.stage.field.remove(i)
     events = step(game, lasso=True)
     assert ("lasso", "nothing") in events
@@ -112,7 +114,7 @@ def test_q_needs_a_lasso_and_something_in_reach():
 def test_a_rock_too_big_for_your_level_says_which_lasso_you_need():
     game = campaign()
     x, y = clear_space(game)
-    game.gear.levels["lasso"] = 1
+    set_lasso(game, 1)
     i = rock(game, x + 70, y, 64)
     assert game.haul.target() == (i, True)                  # the small lasso takes a 64
     game.stage.field.remove(i)
@@ -126,7 +128,7 @@ def test_a_rock_too_big_for_your_level_says_which_lasso_you_need():
 def test_the_beam_holds_the_rock_at_a_fixed_length_so_it_never_hits_you():
     game = campaign()
     x, y = clear_space(game)
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     i = rock(game, x + 75, y, 48)
     events = step(game, lasso=True)
     assert ("lasso", "grab", i, 48) in events and game.haul.rock == i
@@ -148,7 +150,7 @@ def test_the_beam_holds_the_rock_at_a_fixed_length_so_it_never_hits_you():
 def test_a_rock_keeps_its_momentum_when_you_let_go():
     game = campaign()
     x, y = clear_space(game)
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     i = rock(game, x + 75, y, 32)
     step(game, lasso=True)
     step(game, 2.0, Controls(forward=True, aim=270.0))
@@ -165,7 +167,7 @@ def test_heavier_tows_speed_up_more_slowly_and_tow_weight_scales_it():
     def speed_after(size, weight):
         game = campaign(tow_weight=weight)
         x, y = clear_space(game)
-        game.gear.levels["lasso"] = 3
+        set_lasso(game, 2)
         rock(game, x + 50 + size / 2, y, size)
         step(game, lasso=True)
         step(game, 0.4)            # let the grip close
@@ -181,7 +183,7 @@ def test_heavier_tows_speed_up_more_slowly_and_tow_weight_scales_it():
 def throw_at(game: Campaign, kind: str, speed: float, size: int = 48):
     """Send a rock you just let go of at `speed` into an enemy sitting in its path."""
     x, y = clear_space(game)
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     st = game.stage
     f = st.field
     i = rock(game, x + 300, y + 200, size)
@@ -237,7 +239,7 @@ def test_the_mothership_takes_no_more_than_the_cap():
 def test_going_down_lets_go():
     game = campaign()
     x, y = clear_space(game)
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     rock(game, x + 75, y, 32)
     step(game, lasso=True)
     st = game.stage
@@ -258,10 +260,12 @@ def place_ring(game: Campaign):
     return game.haul.ring, events
 
 
-def test_the_ring_costs_2000_and_you_have_one_at_a_time():
-    game = campaign(10_000)
-    assert RING["price"] == 2000                              # Clay, 2026-12-07: was 4,000
-    assert game.shop.buy("ring") and game.haul.rings_carried == 1 and game.credits == 8000
+def test_the_mining_branch_brings_the_ring_and_you_have_one_at_a_time():
+    game = campaign(100_000)
+    assert game.shop.offer("ring").blocked == "LOCKED"
+    for _ in range(3):
+        game.shop.buy("mining")
+    assert game.haul.rings_carried == 1
     assert game.shop.offer("ring").blocked == "OWNED" and not game.shop.buy("ring")
 
 
@@ -313,7 +317,7 @@ def test_letting_go_of_a_towed_rock_inside_puts_it_in_the_ring_and_q_can_pull_it
     game = campaign()
     x, y = clear_space(game)
     ring, _ = place_ring(game)
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     st = game.stage
     i = rock(game, ring.x + 60, ring.y, 32)
     step(game, lasso=True)
@@ -482,16 +486,16 @@ def test_keep_out_can_be_turned_off_in_the_data_file(monkeypatch):
     assert edge_gap(e, ring) < 0
 
 
-def test_the_ring_row_repairs_a_damaged_ring():
-    game = campaign(100_000)
-    x, y = clear_space(game)
+def test_the_ring_mends_itself_after_a_while_without_hits():
+    game = campaign()
+    clear_space(game)
     ring, _ = place_ring(game)
-    assert game.shop.offer("ring").blocked == "OWNED"
-    ring.health = ring.max_health * 0.3
-    o = game.shop.offer("ring")
-    assert o.price == RING["repair_price"] and not o.blocked
-    game.shop.buy("ring")
-    assert ring.health == pytest.approx(ring.max_health * (0.3 + RING["repair_restores"]))
+    ring.health = ring.max_health * 0.5
+    ring.since_hit = 0.0
+    step(game, float(HAUL["mend_delay"]) - 1.0)
+    assert ring.health == pytest.approx(ring.max_health * 0.5)
+    step(game, 3.0)
+    assert ring.max_health * 0.5 < ring.health < ring.max_health * 0.5 + 3 * float(HAUL["mend_rate"])
 
 
 # ------------------------------------------------------------ sentries on the ring
@@ -549,10 +553,36 @@ def test_hits_on_a_mounted_sentry_hurt_the_ring_and_it_breaks_with_the_ring():
     step(game)
     assert not a.alive and not b.alive and not game.defenses.sentries and game.haul.ring is None
     assert a not in st.structures and not st.field.gone[held]           # the rocks stay
-    assert game.shop.offer("ring").price == RING["price"]                # you can buy another
+    game.tree.owned["mining"] = 3
+    assert game.shop.offer("ring").price == RING["price"]                # you can build another
 
 
 # ------------------------------------------------------------ drills float free
+
+
+def test_drills_on_a_dry_ring_asteroid_move_to_one_with_ore():
+    game = campaign()
+    clear_space(game)
+    ring, _ = place_ring(game)
+    st = game.stage
+    st.ship.x -= 400
+    a = rock(game, ring.x + 50, ring.y + 50, 48)
+    b = rock(game, ring.x - 50, ring.y - 50, 48)
+    step(game, 3.0)
+    assert a in ring.slots and b in ring.slots
+    k = ring.slots.index(a)
+    sx, sy = ring.slot_point(k)
+    st.ship.x, st.ship.y = sx - 24 - 20, sy
+    game.drills_carried = 1
+    step(game, set_drill=True)
+    d = game.drills[0]
+    st.ship.x, st.ship.y = ring.x - 400, ring.y
+    game.rocks[a].left = 0.0
+    d.hold = 0.0
+    events = step(game, 0.5)
+    assert st.field.gone[a] and d.alive and d in game.drills and not st.loose
+    assert any(ev[0] == "drill_moved" for ev in events)
+    assert dist(d.x, d.y, float(st.field.x[b]), float(st.field.y[b])) < float(st.field.r[b]) + 20
 
 
 def worked_out_rock_with_drills(game: Campaign, n: int = 2):
@@ -653,7 +683,7 @@ def test_a_towed_rock_that_crumbles_lets_go():
     game = campaign()
     i = worked_out_rock_with_drills(game, 1)
     game.rocks[i].left = 1.0
-    game.gear.levels["lasso"] = 3
+    set_lasso(game, 2)
     st = game.stage
     f = st.field
     st.ship.x, st.ship.y = float(f.x[i]) - 75, float(f.y[i]) + 20
@@ -674,7 +704,7 @@ def test_hauling_numbers_live_in_the_data_files_and_the_tuning_menu():
         assert key == "about" or f"`{key}`" in HAUL["about"]
     for key in ("float_speed", "float_damper", "float_pickup", "float_pull", "float_grab"):
         assert f"`{key}`" in DRILLS["about"]
-    for key in ("max_size", "repair_price", "repair_restores"):
+    for key in ("max_size", "step", "restores"):
         assert f"`{key}`" in SHOP["about"]
     t = Tuning()
     assert 0 < t.tow_weight <= 1 and t.throw_power > 0

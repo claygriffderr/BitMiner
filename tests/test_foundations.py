@@ -3,7 +3,7 @@ upgrades have as many levels as the data file gives them."""
 
 import pytest
 
-from art import station as ST
+from art import tree as T
 from bitminer import selftest
 from bitminer.combat import gear
 from bitminer.combat.arsenal import Arsenal
@@ -14,7 +14,8 @@ from bitminer.field import SIZES, SLEEP_SPEED, AsteroidField
 from bitminer.flight import Controls
 from bitminer.selftest import Quiet
 from bitminer.settings import Tuning
-from bitminer.ui.station_screen import page_content
+from bitminer.combat.tree import BRANCHES, PAGES
+from bitminer.ui.tree_screen import page_tree
 
 
 def campaign(**tuning) -> Campaign:
@@ -29,8 +30,9 @@ def towing(hz: int, boost: int = 0, size: int = max(SIZES)):
     st = game.stage
     f = AsteroidField(game.world.width, game.world.height)
     game.world.field = st.field = f
-    game.gear.levels["lasso"] = 3
-    game.gear.levels["boost"] = boost
+    game.tree.owned["mining"] = 2          # both lassos: it tows any rock
+    game.tree.owned["boost"] = boost
+    game.gear.apply()
     st.ship.x, st.ship.y, st.ship.angle = 3000.0, 3000.0, 0.0
     f.add(st.ship.x, st.ship.y - 46 - size / 2, size, 0, True)
     game.step(1 / hz, Controls(aim=0.0), False, None, lasso=True)
@@ -167,39 +169,34 @@ def test_the_frame_rate_check_fails_when_the_rates_disagree(monkeypatch):
 # ------------------------------------------------------------ upgrade levels
 
 
-def test_every_upgrade_has_as_many_levels_as_prices():
+def test_every_branch_has_as_many_levels_as_nodes():
     game = campaign()
-    for key, up in SHOP["upgrades"].items():
-        assert gear.max_level(key) == len(up["prices"])
+    for key, b in BRANCHES.items():
+        assert gear.Gear.max_level(game.gear, key) == len(b["nodes"])
         assert key in game.gear.levels
 
 
-def test_a_one_level_upgrade_is_bought_once_and_then_maxed(monkeypatch):
-    monkeypatch.setitem(SHOP["upgrades"], "lasso", {"prices": [500], "max_size": [96]})
+def test_a_branch_is_bought_in_order_until_its_signatures_come_later():
     game = campaign()
-    game.credits = 5000
-    assert gear.max_level("lasso") == 1
-    assert game.shop.offer("lasso").price == 500
-    assert game.shop.buy("lasso") and game.gear.level("lasso") == 1 and game.credits == 4500
-    o = game.shop.offer("lasso")
-    assert o.price is None and o.blocked == "MAX" and not game.shop.buy("lasso")
-    assert game.haul.max_size(game.gear.level("lasso")) == 96
+    game.credits = 100_000
+    bought = 0
+    while game.shop.buy_node("hull"):
+        bought += 1
+    assert bought == 3                         # INVULN is a later sprint's
+    assert game.tree.state("hull", 3).state == "soon" and game.shop.node_price("hull") is None
 
 
-@pytest.mark.parametrize("levels", [1, 2, 3, 4])
-def test_the_station_shows_an_upgrade_with_any_number_of_levels(monkeypatch, levels):
-    prices = [300, 900, 2700, 5000][:levels]
-    monkeypatch.setitem(SHOP["upgrades"], "boost", {**SHOP["upgrades"]["boost"], "prices": prices,
-                                                    "gain": [0.2, 0.4, 0.8, 1.0][:levels]})
+@pytest.mark.parametrize("page", PAGES)
+def test_the_tree_screen_shows_a_page_at_any_progress(page):
     game = campaign()
-    sel = 2                                    # the boost row on the Ship page
-    for owned in range(levels + 1):
-        game.gear.levels["boost"] = owned
-        rows, det = page_content(game, "ship", sel)
-        assert rows[sel].kind == "boost" and rows[sel].level == owned and rows[sel].levels == levels
-        assert len(det.steps) == levels
-        assert [s.state for s in det.steps].count("owned") == owned
-        if owned == levels:
-            assert det.subtitle == f"LEVEL {levels} OF {levels}" and det.price is None
-        img = ST.station_panel("ship", rows, sel, det, game.credits)
-        assert img.size == (ST.PANEL_W, ST.PANEL_H)
+    game.credits = 3150
+    for owned in range(4):
+        for key in BRANCHES:
+            game.tree.owned[key] = min(owned, len(BRANCHES[key]["nodes"]))
+        game.gear.apply()
+        rows = page_tree(game, page)
+        branches = [b for b, _ in rows]
+        for r, b in enumerate(branches):
+            assert len(b.states) == len(b.nodes)
+        img = T.tree_screen(page, branches, game.credits, (0, 0, "main"), see_through=True)
+        assert img.size == (T.SCREEN_W, T.SCREEN_H)

@@ -3,7 +3,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main, "sprint-*", "claude/project-thread-ubgssg", "claude/project-thread-pfgfg2"]
+    branches: [main, "sprint-*", "claude/project-thread-ubgssg", "claude/project-thread-pfgfg2", "claude/project-thread-actccl"]
   workflow_dispatch:
 
 permissions:
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: playtest-fixes
-  ZIP: dist/BitMiner-PlaytestFixes-windows.zip
+  RELEASE_TAG: upgrade-tree
+  ZIP: dist/BitMiner-UpgradeTree-windows.zip
 
 jobs:
   windows:
@@ -75,7 +75,7 @@ jobs:
       - name: Keep the zip
         uses: actions/upload-artifact@v4
         with:
-          name: BitMiner-PlaytestFixes-windows
+          name: BitMiner-UpgradeTree-windows
           path: ${{ env.ZIP }}
 
       - name: Publish the download
@@ -87,4 +87,4 @@ jobs:
           gh release delete $env:RELEASE_TAG --yes --cleanup-tag 2>$null
           $LASTEXITCODE = 0
           gh release create $env:RELEASE_TAG $env:ZIP --prerelease --target $env:GITHUB_SHA `
-            --title "BitMiner Playtest Fixes (sprint 13)" --notes-file packaging/release_notes.md
+            --title "BitMiner Upgrade Tree (sprint 14)" --notes-file packaging/release_notes.md

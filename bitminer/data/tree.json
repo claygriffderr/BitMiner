@@ -1,0 +1,366 @@
+{
+ "about": "The upgrade tree (sprint 14), bought at the station: press E there and the game pauses while the tree is open. Two pages, SHIP and BASE, each a hub with branches. A branch's nodes are bought in order at `price` credits (the TREE PRICES slider scales every price). Most main nodes carry a `bonus` that comes with them, shown as its own box under the node: `ship_damage` adds that share to the damage of your ship's guns, missiles and laser (not sentries), `kill_credits` to what each kill pays, `recharge` takes that share off the shield's wait before it refills, `dig` adds that share to how fast drills dig; these add up along a branch (5% + 10% + 20% = 35%). `block` sets the share of each hull hit your hull stops (`start_block` before any hull node). `sentry_level` sets the level of every sentry you own, placed ones too. A node's own effect: boost `gain` (more thrust and top speed while you hold Shift), sniper `damage` (times its base damage) and `pierce` (enemies one round goes through; buying the first sniper node also buys the gun), auto cannon `fire_rate` (shots a second, from weapons.json's 11), hull `hull` (most health your hull holds), shield `strength`, `delay` (seconds without a hit before it refills) and `regen` (per second), mining `lasso` (lasso level: 1 tows all but the biggest asteroids, 2 tows any) and `ring` (gives you a collector ring to place with T), sentry `unlock` (a sentry kind you can then build on the BASE page). `signature` nodes end a branch: `missiles` makes missiles unlimited (salvos reload on their own), `laser` buys the laser. Signatures marked `soon` come in a later sprint and can't be bought yet. `name`, `title`, `text` and each bonus's `label` and `text` are what the tree screen shows.",
+ "start_block": 0.16,
+ "pages": {
+  "ship": "SHIP",
+  "base": "BASE"
+ },
+ "branches": [
+  {
+   "key": "boost",
+   "page": "ship",
+   "group": "",
+   "name": "BOOST",
+   "nodes": [
+    {
+     "name": "BOOST 1",
+     "price": 400,
+     "title": "BOOST 1",
+     "text": "HOLD SHIFT FOR 20% MORE THRUST AND TOP SPEED.",
+     "gain": 0.2
+    },
+    {
+     "name": "BOOST 2",
+     "price": 1200,
+     "title": "BOOST 2",
+     "text": "HOLD SHIFT FOR 40% MORE THRUST AND TOP SPEED.",
+     "gain": 0.4
+    },
+    {
+     "name": "BOOST 3",
+     "price": 2800,
+     "title": "BOOST 3",
+     "text": "HOLD SHIFT FOR 80% MORE THRUST AND TOP SPEED.",
+     "gain": 0.8
+    }
+   ]
+  },
+  {
+   "key": "sniper",
+   "page": "ship",
+   "group": "WEAPONS",
+   "name": "SNIPER",
+   "nodes": [
+    {
+     "name": "SNIPER 1",
+     "price": 400,
+     "title": "SNIPER 1",
+     "text": "BUYS THE SNIPER: A SLOW, HARD SHOT THAT GOES THROUGH 3 SHIPS.",
+     "damage": 1.0,
+     "pierce": 3,
+     "bonus": {
+      "label": "+5% DMG",
+      "text": "ALL YOUR SHIP'S GUNS DO 5% MORE DAMAGE. SENTRIES DON'T.",
+      "ship_damage": 0.05
+     }
+    },
+    {
+     "name": "SNIPER 2",
+     "price": 1200,
+     "title": "SNIPER 2",
+     "text": "30% MORE DAMAGE, AND IT GOES THROUGH 4 SHIPS.",
+     "damage": 1.3,
+     "pierce": 4,
+     "bonus": {
+      "label": "+10% DMG",
+      "text": "ALL YOUR SHIP'S GUNS DO ANOTHER 10% MORE DAMAGE.",
+      "ship_damage": 0.1
+     }
+    },
+    {
+     "name": "SNIPER 3",
+     "price": 2800,
+     "title": "SNIPER 3",
+     "text": "60% MORE DAMAGE, AND IT GOES THROUGH 5 SHIPS.",
+     "damage": 1.6,
+     "pierce": 5,
+     "bonus": {
+      "label": "+20% DMG",
+      "text": "ALL YOUR SHIP'S GUNS DO ANOTHER 20% MORE DAMAGE.",
+      "ship_damage": 0.2
+     }
+    },
+    {
+     "name": "MISSILES",
+     "price": 2000,
+     "title": "UNLIMITED MISSILES",
+     "text": "SALVOS OF 6 HOMING MISSILES THAT RELOAD ON THEIR OWN. NOTHING TO BUY.",
+     "signature": "missiles"
+    },
+    {
+     "name": "LASER",
+     "price": 2000,
+     "title": "LASER",
+     "text": "HOLD FIRE TO CHARGE IT, THEN SWEEP THE BEAM. 3 CHARGES THAT COME BACK SLOWLY.",
+     "signature": "laser"
+    }
+   ]
+  },
+  {
+   "key": "auto",
+   "page": "ship",
+   "group": "WEAPONS",
+   "name": "AUTO CANNON",
+   "nodes": [
+    {
+     "name": "CANNON 1",
+     "price": 400,
+     "title": "AUTO CANNON 1",
+     "text": "THE AUTO CANNON FIRES 14 SHOTS A SECOND, FROM 11.",
+     "fire_rate": 14,
+     "bonus": {
+      "label": "+5% CR",
+      "text": "EVERY KILL PAYS 5% MORE CREDITS.",
+      "kill_credits": 0.05
+     }
+    },
+    {
+     "name": "CANNON 2",
+     "price": 1200,
+     "title": "AUTO CANNON 2",
+     "text": "18 SHOTS A SECOND.",
+     "fire_rate": 18,
+     "bonus": {
+      "label": "+10% CR",
+      "text": "EVERY KILL PAYS ANOTHER 10% MORE.",
+      "kill_credits": 0.1
+     }
+    },
+    {
+     "name": "CANNON 3",
+     "price": 2800,
+     "title": "AUTO CANNON 3",
+     "text": "24 SHOTS A SECOND.",
+     "fire_rate": 24,
+     "bonus": {
+      "label": "+20% CR",
+      "text": "EVERY KILL PAYS ANOTHER 20% MORE.",
+      "kill_credits": 0.2
+     }
+    },
+    {
+     "name": "STORM",
+     "price": 4000,
+     "title": "MISSILE STORM",
+     "text": "EVERY RAMPAGE ALSO POURS OUT HOMING MISSILES NONSTOP FOR ITS 10 S.",
+     "signature": "storm",
+     "soon": true
+    }
+   ]
+  },
+  {
+   "key": "hull",
+   "page": "ship",
+   "group": "HEALTH",
+   "name": "HULL",
+   "nodes": [
+    {
+     "name": "HULL 1",
+     "price": 400,
+     "title": "HULL 1",
+     "text": "YOUR HULL HOLDS 130, FROM 100.",
+     "hull": 130,
+     "bonus": {
+      "label": "BLK 40%",
+      "text": "HITS ON YOUR HULL DO 40% LESS DAMAGE, UP FROM 16%.",
+      "block": 0.4
+     }
+    },
+    {
+     "name": "HULL 2",
+     "price": 1200,
+     "title": "HULL 2",
+     "text": "YOUR HULL HOLDS 170.",
+     "hull": 170,
+     "bonus": {
+      "label": "BLK 60%",
+      "text": "HITS ON YOUR HULL DO 60% LESS DAMAGE.",
+      "block": 0.6
+     }
+    },
+    {
+     "name": "HULL 3",
+     "price": 2800,
+     "title": "HULL 3",
+     "text": "YOUR HULL HOLDS 220.",
+     "hull": 220,
+     "bonus": {
+      "label": "BLK 80%",
+      "text": "HITS ON YOUR HULL DO 80% LESS DAMAGE.",
+      "block": 0.8
+     }
+    },
+    {
+     "name": "INVULN",
+     "price": 4000,
+     "title": "INVULNERABILITY",
+     "text": "PRESS V: 5 S UNTOUCHABLE. YOU CAN BUILD BUT NOT SHOOT. 60 S COOLDOWN.",
+     "signature": "invuln",
+     "soon": true
+    }
+   ]
+  },
+  {
+   "key": "shield",
+   "page": "ship",
+   "group": "HEALTH",
+   "name": "SHIELD",
+   "nodes": [
+    {
+     "name": "SHIELD 1",
+     "price": 400,
+     "title": "SHIELD 1",
+     "text": "A SHIELD OF 40 OVER YOUR HULL. IT REFILLS AFTER A QUIET SPELL.",
+     "strength": 40,
+     "delay": 2.5,
+     "regen": 20,
+     "bonus": {
+      "label": "RCH -5%",
+      "text": "THE SHIELD STARTS REFILLING 5% SOONER AFTER A HIT.",
+      "recharge": 0.05
+     }
+    },
+    {
+     "name": "SHIELD 2",
+     "price": 1200,
+     "title": "SHIELD 2",
+     "text": "THE SHIELD HOLDS 100.",
+     "strength": 100,
+     "delay": 3.0,
+     "regen": 18,
+     "bonus": {
+      "label": "RCH -10%",
+      "text": "IT STARTS REFILLING ANOTHER 10% SOONER.",
+      "recharge": 0.1
+     }
+    },
+    {
+     "name": "SHIELD 3",
+     "price": 2800,
+     "title": "SHIELD 3",
+     "text": "THE SHIELD HOLDS 180.",
+     "strength": 180,
+     "delay": 3.5,
+     "regen": 16,
+     "bonus": {
+      "label": "RCH -20%",
+      "text": "IT STARTS REFILLING ANOTHER 20% SOONER.",
+      "recharge": 0.2
+     }
+    },
+    {
+     "name": "NOVA",
+     "price": 4000,
+     "title": "SUPERNOVA",
+     "text": "WHEN YOUR SHIELD POPS IT BLASTS EVERYTHING CLOSE. REARMS WHEN FULL.",
+     "signature": "supernova",
+     "soon": true
+    }
+   ]
+  },
+  {
+   "key": "mining",
+   "page": "base",
+   "group": "MINING",
+   "name": "MINING",
+   "nodes": [
+    {
+     "name": "LASSO 1",
+     "price": 400,
+     "title": "LASSO 1",
+     "text": "PRESS Q TO TOW EVERY ROCK BUT THE BIGGEST. LET GO AND IT FLIES ON.",
+     "lasso": 1,
+     "bonus": {
+      "label": "+5% ORE",
+      "text": "YOUR DRILLS DIG 5% FASTER.",
+      "dig": 0.05
+     }
+    },
+    {
+     "name": "LASSO 2",
+     "price": 1200,
+     "title": "LASSO 2",
+     "text": "TOW ANY ROCK, EVEN THE BIGGEST.",
+     "lasso": 2,
+     "bonus": {
+      "label": "+10% ORE",
+      "text": "YOUR DRILLS DIG ANOTHER 10% FASTER.",
+      "dig": 0.1
+     }
+    },
+    {
+     "name": "RING",
+     "price": 2800,
+     "title": "COLLECTOR RING",
+     "text": "HOLD T, LET GO TO PLACE IT. HOLDS 4 ROCKS, SELLS THEIR ORE AND MENDS ITSELF.",
+     "ring": true,
+     "bonus": {
+      "label": "+20% ORE",
+      "text": "YOUR DRILLS DIG ANOTHER 20% FASTER.",
+      "dig": 0.2
+     }
+    },
+    {
+     "name": "PULSE",
+     "price": 4000,
+     "title": "RING PULSE",
+     "text": "WHEN THE RING IS SWARMED OR LOW, IT BLASTS SMALL SHIPS OFF ITSELF.",
+     "signature": "pulse",
+     "soon": true
+    }
+   ]
+  },
+  {
+   "key": "sentry",
+   "page": "base",
+   "group": "DEFENSE",
+   "name": "SENTRY",
+   "nodes": [
+    {
+     "name": "AUTO",
+     "price": 400,
+     "title": "AUTO CANNON SENTRIES",
+     "text": "UNLOCKS AUTO CANNON SENTRIES. BUILD THEM BELOW.",
+     "unlock": "auto",
+     "bonus": {
+      "label": "ALL LV 1",
+      "text": "EVERY SENTRY YOU OWN IS LEVEL 1.",
+      "sentry_level": 1
+     }
+    },
+    {
+     "name": "SNIPER",
+     "price": 1200,
+     "title": "SNIPER SENTRIES",
+     "text": "UNLOCKS SNIPER SENTRIES.",
+     "unlock": "sniper",
+     "bonus": {
+      "label": "ALL LV 2",
+      "text": "EVERY SENTRY YOU OWN GOES TO LEVEL 2: FASTER, STRONGER AND TOUGHER.",
+      "sentry_level": 2
+     }
+    },
+    {
+     "name": "MISSILE",
+     "price": 2800,
+     "title": "MISSILE SENTRIES",
+     "text": "UNLOCKS MISSILE SENTRIES.",
+     "unlock": "missile",
+     "bonus": {
+      "label": "ALL LV 3",
+      "text": "EVERY SENTRY YOU OWN GOES TO LEVEL 3.",
+      "sentry_level": 3
+     }
+    },
+    {
+     "name": "LASER",
+     "price": 4000,
+     "title": "LASER SENTRY",
+     "text": "A 2 S CHARGE, THEN A BEAM LINED UP THROUGH AS MANY ENEMIES AS IT CAN.",
+     "signature": "laser_sentry",
+     "soon": true
+    }
+   ]
+  }
+ ]
+}

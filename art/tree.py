@@ -208,6 +208,8 @@ class Node:
     unit: bool = False        # a thing you buy again and again (drills, sentries)
     count: str | None = None  # units: how many you carry or own
     bonus_text: str = ""      # the bonus node's detail text
+    soon: bool = False        # comes in a later sprint: shows SOON instead of its price
+    blocked: str = ""         # why it can't be bought now (FULL, OWNED...), for the buy button
 
 
 @dataclass
@@ -218,6 +220,7 @@ class Branch:
     owned: int = 0            # nodes bought, in order; units ignore this
     units: bool = False
     locked_from: int = 99     # units: the first one you haven't unlocked yet
+    states: list | None = None    # the game's own state for each node, when it knows better
 
     @property
     def has_bonus(self) -> bool:
@@ -279,7 +282,7 @@ def base_page(owned: dict[str, int], drills: int = 6) -> list[Branch]:
         Branch("SUPPLY", "", [
             Node("drill", "DRILL", "", 150 + 50 * drills, "DRILL", "SET IT ON AN ORE ROCK WITH F. EACH ONE COSTS 50 MORE THAN THE LAST.", unit=True, count=f"{drills} OWNED"),
             Node("mine", "MINE", "", 40, "EXPLOSIVE MINE", "HOLD G TO LAY THEM. CARRY UP TO 5.", unit=True, count="3/5"),
-            Node("repair", "REPAIR", "", 100, "HULL REPAIR", "RESTORES HALF YOUR HULL ON THE SPOT.", unit=True),
+            Node("repair", "PATCH", "", 100, "HULL PATCH", "RESTORES HALF YOUR HULL ON THE SPOT.", unit=True),
         ], units=True),
         Branch("MINING", "MINING", [
             Node("lasso", "LASSO 1", "+5% ORE", L1, "LASSO 1", "TOW EVERY ROCK BUT THE BIGGEST WITH Q.",
@@ -316,6 +319,8 @@ def _text(img: Image.Image, text: str, x: int, y: int, color: str = "hud_text") 
 
 def node_state(branch: Branch, i: int, credits: int) -> str:
     """owned, next (you can buy it now), short (next but you can't afford it) or locked."""
+    if branch.states is not None:
+        return branch.states[i]
     node = branch.nodes[i]
     if branch.units:
         if i >= branch.locked_from:
@@ -374,11 +379,15 @@ def node_box(node: Node, state: str, selected: bool = False, blink: bool = True,
     if node.unit:
         sub, col = (node.count or f"{node.price:,}"), ("hud_dim" if node.count else ("ore" if state == "next" else "console_edge"))
         if node.count:
-            p = pixfont.render(f"{node.price:,}", "ore" if state == "next" else "console_edge")
+            p = pixfont.render("SOON" if node.soon else f"{node.price:,}", "ore" if state == "next" else "console_edge")
             img.alpha_composite(p, (NODE_W - 5 - p.width, 6))
+        elif node.soon:
+            sub, col = "SOON", "console_edge"
         _text(img, sub, 25, 15, col)
     elif state == "owned":
         _text(img, "OWNED", 25, 15, "ion")
+    elif node.soon:
+        _text(img, "SOON", 25, 15, "console_edge")
     else:
         _text(img, f"{node.price:,}", 25, 15, {"next": "ore", "short": "console_edge", "locked": "console_mid"}[state])
     if selected:
@@ -608,6 +617,10 @@ def detail_panel(node: Node, state: str, credits: int, which: str = "main", pare
     bw, bh = 120, 22
     if which == "bonus":
         btn = None
+    elif node.blocked or (node.soon and state != "owned"):
+        btn = hud.panel(bw, bh, "console_dark")
+        why = pixfont.render(node.blocked or "COMING LATER", "console_edge")
+        btn.alpha_composite(why, (bw - why.width - 6, 8))
     else:
         ok = state == "next"
         btn = hud.panel(bw, bh, "console_mid" if ok else "console_dark")
@@ -632,6 +645,19 @@ def detail_panel(node: Node, state: str, credits: int, which: str = "main", pare
 
 
 TREE_PAGES = (("ship", "SHIP"), ("base", "MINING/DEFENSE"))
+
+
+def tab_boxes() -> list[tuple[int, int, int, int]]:
+    """Where the page tabs sit on the screen: (x, y, w, h) from the top left."""
+    out, x = [], 80
+    for i, (_, lbl) in enumerate(TREE_PAGES):
+        tw = pixfont.text_width(f"{i + 1} {lbl}") + 16
+        out.append((x, 10, tw, 17))
+        x += tw + 4
+    return out
+
+
+BUY_BOX = (VIEW_X + VIEW_W - 120 - 10, DETAIL_Y + (DETAIL_H - 22) // 2, 120, 22)
 TREE_HINTS = [("1-2", "PAGE"), ("WHEEL", "SCROLL"), ("ARROWS", "PICK"), ("ENTER", "BUY"), ("E", "RESUME")]
 
 
@@ -650,10 +676,12 @@ def hints_bar(hints=TREE_HINTS) -> Image.Image:
 
 
 def tree_screen(page: str, branches: list[Branch], credits: int, selected, scroll: int = 0, blink: bool = True,
-                content: tuple[Image.Image, Layout] | None = None, frozen: Image.Image | None = None) -> Image.Image:
+                content: tuple[Image.Image, Layout] | None = None, frozen: Image.Image | None = None,
+                see_through: bool = False, page_name: str | None = None, hints=None) -> Image.Image:
     """The whole 640x360 screen. The game is paused and dimmed behind it. `content` lets an animation
-    pass in a tree it has drawn on."""
-    img = Image.new("RGBA", (SCREEN_W, SCREEN_H), rgba("console_black"))
+    pass in a tree it has drawn on. With `see_through` the screen's background is left part clear,
+    for the game to draw it over the paused fight."""
+    img = Image.new("RGBA", (SCREEN_W, SCREEN_H), rgba("console_black")[:3] + ((180,) if see_through else (255,)))
     if frozen is not None:
         dim = frozen.convert("RGBA").copy()
         a = np.array(dim).astype(np.float32)
@@ -666,7 +694,7 @@ def tree_screen(page: str, branches: list[Branch], credits: int, selected, scrol
     # Top bar: title, page tabs, paused tag, credits.
     _text(img, "UPGRADES", 16, 14, "hud_text")
     x = 80
-    page_name = dict(TREE_PAGES)[page]
+    page_name = page_name or dict(TREE_PAGES)[page]
     for i, (key, lbl) in enumerate(TREE_PAGES):
         on = key == page
         label = f"{i + 1} {lbl}"
@@ -713,7 +741,7 @@ def tree_screen(page: str, branches: list[Branch], credits: int, selected, scrol
         node = br.nodes[i]
         st = node_state(br, i, credits)
         img.alpha_composite(detail_panel(node, st, credits, which), (VIEW_X, DETAIL_Y))
-    hb = hints_bar()
+    hb = hints_bar(hints or TREE_HINTS)
     img.alpha_composite(hb, ((SCREEN_W - hb.width) // 2, SCREEN_H - 22))
     return img
 

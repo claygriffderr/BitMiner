@@ -52,8 +52,28 @@ class Sentry(Structure):
     loaded: int = 4              # missile sentry: pods showing loaded (art)
 
 
-def sentry_spec(gun: str) -> dict:
-    return SENTRIES[gun]
+def sentry_spec(gun: str, level: int = 1) -> dict:
+    """A sentry kind's numbers at a sentry level (1 to 3): more damage and a faster rate of fire."""
+    return _leveled(gun, max(1, min(3, int(level))))
+
+
+_CACHE: dict = {}
+
+
+def _leveled(gun: str, level: int) -> dict:
+    key = (gun, level)
+    if key not in _CACHE:
+        spec = dict(SENTRIES[gun])
+        power = float(SENTRIES.get("power", [1.0] * 3)[level - 1])
+        speed = float(SENTRIES.get("speed", [1.0] * 3)[level - 1])
+        spec["damage"] = float(spec["damage"]) * power
+        if "fire_rate" in spec:
+            spec["fire_rate"] = float(spec["fire_rate"]) * speed
+        for k in ("gap", "reload"):
+            if k in spec:
+                spec[k] = float(spec[k]) / speed
+        _CACHE[key] = spec
+    return _CACHE[key]
 
 
 class Defenses:
@@ -61,6 +81,7 @@ class Defenses:
         self.game = game
         self.mines_carried = 0
         self.carried: list[tuple[str, int]] = []      # sentries you carry, (gun, tier), placed in order
+        self.level = 1                # the tree's sentry level: every sentry fights at it
         self.sentries: list[Sentry] = []
         self.lay_wait = 0.0
 
@@ -179,7 +200,8 @@ class Defenses:
         if why:
             st.events.append(("no_room", "sentry", why))
             return None
-        gun, tier = self.carried.pop(0)
+        gun, _ = self.carried.pop(0)
+        tier = self.level
         health = float(sentry_spec(gun)["health"][tier - 1])
         s = Sentry("sentry", ship.x, ship.y, radius=float(SENTRIES["radius"]), health=health, max_health=health,
                    uid=st.uid(), gun=gun, tier=tier, angle=ship.angle)
@@ -187,6 +209,21 @@ class Defenses:
         st.structures.append(s)
         st.events.append(("sentry_set", gun, tier, s.uid))
         return s
+
+    def set_level(self, level: int) -> None:
+        """The sentry branch went up: every sentry you own, placed or carried, fights at `level`, and
+        placed ones gain the extra health."""
+        self.level = max(1, min(3, int(level)))
+        for s in self.sentries:
+            if s.host is not None:
+                s.tier = self.level          # on the ring: it shares the ring's health
+                continue
+            new = float(sentry_spec(s.gun)["health"][self.level - 1])
+            share = s.health / s.max_health if s.max_health > 0 else 1.0
+            s.tier = self.level
+            s.max_health = new
+            s.health = new * share
+        self.carried = [(gun, self.level) for gun, _ in self.carried]
 
     def _pick(self, s: Sentry, spec: dict) -> Enemy | None:
         st = self.stage
@@ -207,7 +244,7 @@ class Defenses:
 
     def _step_sentry(self, s: Sentry, dt: float) -> None:
         st = self.stage
-        spec = sentry_spec(s.gun)
+        spec = sentry_spec(s.gun, s.tier)
         # Like your own guns: while it is firing, the wait for the next shot carries its overshoot
         # over, so it fires at its set rate at any frame rate.
         waiting = s.cool > 0

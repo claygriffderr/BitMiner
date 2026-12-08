@@ -40,7 +40,7 @@ def frame_rate_scene(hz: int, seconds: float = 6.0) -> dict:
     field = AsteroidField(game.world.width, game.world.height)
     game.world.field = st.field = field
     game.fleet.timer = 1e9
-    game.gear.levels["lasso"] = game.gear.max_level("lasso")
+    game.tree.owned["mining"] = 2           # both lassos
     ship = st.ship
     ship.x, ship.y, ship.angle = 3000.0, 3000.0, 0.0
     size = max(SIZES)
@@ -174,16 +174,15 @@ def run() -> int:
     assert game.cargo > 0 or game.credits > 0, "no ore was collected"
     assert game.fleet.number >= 1, "the first wave never launched"
 
-    # The station screen, the console and the sprint 7 pictures build.
-    from art import hud, station as ST
-    from .combat.shop import PAGE_ITEMS, PAGES
+    # The upgrade tree screen (sprint 14), the console and the sprint 7 pictures build.
+    from art import hud, tree as T
+    from .combat.tree import PAGES
     from .graphics.images import crumble_frames, laser_charge, worn_rock
-    from .ui.station_screen import page_content
+    from .ui.tree_screen import page_tree
 
     for page in PAGES:
-        for sel in range(len(PAGE_ITEMS[page])):
-            rows, det = page_content(game, page, sel)
-            assert ST.station_panel(page, rows, sel, det, game.credits).size == (ST.PANEL_W, ST.PANEL_H)
+        branches = [b for b, _ in page_tree(game, page)]
+        assert T.tree_screen(page, branches, game.credits, (0, 0, "main"), see_through=True).size == (640, 360)
     spots = {}
     hud.campaign_console(weapons=("auto",), current="auto", shield_level=0, boost_level=0, blank=True, spots=spots)
     assert {"ammo", "hull", "downs"} <= set(spots)
@@ -275,17 +274,18 @@ def run() -> int:
     from .combat.haul import Haul
     assert Haul.max_level() == 2 and Haul.level_for(64) == 1 and Haul.level_for(96) == 2
 
-    # Upgrades have as many levels as their price list is long, and the station shows them.
+    # Every tree branch has nodes, and buying one takes effect.
     from .combat.specs import SHOP
-    for key, up in SHOP["upgrades"].items():
-        assert game.gear.max_level(key) == len(up["prices"]) >= 1
+    from .combat.tree import BRANCHES
+    for key, b in BRANCHES.items():
+        assert game.gear.max_level(key) == len(b["nodes"]) >= 1
 
     # The balance simulator's bot can play, and its shopping list only names things that exist.
     from .sim import load_spec
     from .sim.bot import parse_item
     from .sim.run import play
     spec = load_spec()
-    known = set(SHOP["items"]) | set(SHOP["upgrades"]) | {"drill_yield"}
+    known = set(SHOP["items"]) | set(BRANCHES) | {f"sentry_{k}" for k in SHOP["sentries"]}
     for items in spec["plan"].values():
         for item in items:
             assert parse_item(item)[0] in known, f"sim.json lists {item}, which nothing sells"

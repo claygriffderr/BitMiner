@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 
 from ..combat.campaign import Campaign
 from ..combat.haul import FIELD_R, INNER, NODE_DIRS, OUTER
+from ..combat.shop import Offer
+from ..combat.tree import BRANCHES
 from ..combat.specs import DRILLS, SHOP, WEAPONS
 from ..combat.stage import dist
 from ..flight import Controls, angle_to, wrap_angle
@@ -345,7 +347,11 @@ class Bot:
         shop = self.game.shop
         while self.at < len(self.plan):
             phase, key, tier = self.plan[self.at]
-            o = shop.offer(key, tier)
+            if key in BRANCHES:              # a node of the upgrade tree
+                price = shop.node_price(key)
+                o = Offer(key, price, "" if price is not None else "MAX")
+            else:
+                o = shop.offer(key)
             if o.price is not None and not o.blocked:
                 return phase, key, tier, o
             if o.blocked == "SOON" and key not in self.skipped:
@@ -372,9 +378,8 @@ class Bot:
         out = []
         if st.hull < st.hull_max * float(self.p["repair_at"]) and shop.can_buy("repair"):
             out.append("repair")
-        ring = self.ring()
-        if ring is not None and ring.health < ring.max_health * 0.6 and shop.can_buy("ring"):
-            out.append("ring_repair")
+        if self.ring() is None and shop.can_buy("ring"):
+            out.append("ring_again")
         if self._lost_drills() and shop.can_buy("drill"):
             out.append("drill_again")
         nxt = self._next()
@@ -393,9 +398,8 @@ class Bot:
         if st.hull < st.hull_max * float(self.p["repair_at"]):
             while shop.can_buy("repair") and st.hull < st.hull_max - 1e-6:
                 shop.buy("repair")
-        ring = self.ring()
-        if ring is not None and ring.health < ring.max_health * 0.6 and shop.can_buy("ring"):
-            shop.buy("ring")
+        if self.ring() is None and shop.can_buy("ring"):
+            shop.buy("ring")             # a new one after the last was destroyed
         while self._lost_drills() and shop.can_buy("drill"):
             shop.buy("drill")
             if self._lost_drills() == 0:
@@ -405,7 +409,7 @@ class Bot:
             if nxt is None or nxt[3].price > g.credits:
                 break
             _, key, tier, _ = nxt
-            if not shop.buy(key, tier):
+            if not shop.buy(key):
                 break
             if key == "drill":
                 self.drills_bought += 1

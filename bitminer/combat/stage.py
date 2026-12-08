@@ -28,6 +28,7 @@ SCOOP_REACH = S.scoop_reach()    # How far a deployed ram scoop sticks out in fr
 
 # Where things sit on each ship, as (right, forward) offsets from its centre in game pixels.
 GUNS = [(-6.0, 3.0), (6.0, 3.0)]           # your auto cannon, one on each pod
+SHIP_SOURCES = ("auto", "sniper", "missile", "laser")   # your ship's weapons: the tree's damage bonus and the rampage
 NOSE = (0.0, 8.5)                          # sniper and laser
 PODS = [(-6.0, 0.0), (6.0, 0.0)]           # missile launch rails
 ENEMY_GUN = {"infantry": (0.0, 5.0), "rapid": (0.0, 6.0)}
@@ -359,6 +360,10 @@ class Stage:
         self.shield_delay = float(DEFENSE.get("shield_delay", 3.0))
         self.shield_regen = float(DEFENSE.get("shield_regen", 10.0))
         self.damage_mult = {"auto": 1.0, "sniper": 1.0}   # weapon upgrades
+        self.fire_rate: dict[str, float] = {}     # shots a second, where an upgrade changes weapons.json's
+        self.player_power = 1.0      # the upgrade tree's damage bonus to your ship's weapons
+        self.rage = 1.0              # the rampage's damage factor (2 while it lasts)
+        self.heal_rate = 1.0         # the rampage's healing factor: the shield refills this much faster and sooner
         self.sniper_pierce = int(WEAPONS["sniper"]["pierce"])
         self.mines: list = []        # your laid mines (see combat/defenses.py)
         self.loose: list = []        # drills floating free after their asteroid crumbled (combat/haul.py)
@@ -698,6 +703,8 @@ class Stage:
             e.flash = max(e.flash, flash * 0.5)
             e.since_hit = 0.0
             return
+        if source in SHIP_SOURCES:
+            amount *= self.player_power * self.rage
         amount = min(amount, e.health)
         e.health -= amount
         e.flash = max(e.flash, flash)
@@ -996,8 +1003,8 @@ class Stage:
         self.screen_flash = max(0.0, self.screen_flash - dt * 2.5)
         self.invulnerable = max(0.0, self.invulnerable - dt)
         self.quiet += dt
-        if self.regen and not self.ship_down and self.quiet >= self.shield_delay:
-            self.shield = min(self.shield_max, self.shield + self.shield_regen * dt)
+        if self.regen and not self.ship_down and self.quiet * self.heal_rate >= self.shield_delay:
+            self.shield = min(self.shield_max, self.shield + self.shield_regen * self.heal_rate * dt)
 
         self._step_rack(dt)
         self._step_shots(dt)

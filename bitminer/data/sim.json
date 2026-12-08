@@ -3,13 +3,7 @@
   "step_rate": 30,
   "minutes": 60,
   "window": 5,
-  "plan": {
-    "early": ["sniper", "drill", "drill", "shield", "armor", "boost", "auto", "sniper",
-              "mine", "mine", "mine", "mine", "mine"],
-    "mid": ["drill", "drill", "drill", "drill", "drill", "lasso", "lasso", "ring", "drill_yield",
-            "shield", "armor", "boost", "auto", "sniper"],
-    "late": ["shield", "armor", "boost", "auto", "sniper", "laser", "sentry_missile:3", "sentry_missile:3"]
-  },
+  "plan": {"early": ["sniper", "drill", "drill", "shield", "hull", "boost", "auto", "sniper", "mine", "mine", "mine", "mine", "mine"], "mid": ["drill", "drill", "drill", "drill", "drill", "mining", "mining", "mining", "shield", "hull", "boost", "auto", "sniper"], "late": ["shield", "hull", "boost", "auto", "sniper", "sniper", "sentry", "sentry", "sentry", "sentry_missile", "sentry_missile"]},
   "presets": {
     "careful": {"aim_error": 5.0, "pause": 4.0, "shop_seconds": 8.0, "cruise": 240, "tow_speed": 150,
                 "engage": 440, "keep": [200, 330], "sniper_from": 180, "repair_at": 0.75},
