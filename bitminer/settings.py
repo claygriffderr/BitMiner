@@ -42,6 +42,8 @@ class Tuning:
     throw_power: float = _start("throw_power")    # Multiplies the damage a thrown rock does.
     wave_gap: float = _start("wave_gap")          # Multiplies the time between Secure the Base waves.
     wave_size: float = _start("wave_size")        # Multiplies how many ships each wave has.
+    next_wave_at: float = _start("next_wave_at")  # Percent of the wave out now left when the next one leaves.
+    missile_fuse: float = _start("missile_fuse")  # Seconds after a tank's next salvo that its older missiles blow up.
 
     def clamped(self) -> "Tuning":
         values = {}
@@ -83,6 +85,10 @@ class SliderSpec:
             return "OFF"
         if self.key == "map_size":
             return f"{value:.0f}X"
+        if self.key == "next_wave_at":
+            return f"{value:.0f}%"
+        if self.key == "missile_fuse":
+            return f"{value:.1f}S"
         if self.step >= 1:
             return f"{value:.0f}"
         if self.step >= 0.1 - 1e-9:

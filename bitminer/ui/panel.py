@@ -20,9 +20,11 @@ from .text import TextLayer
 
 PANEL_X = 6
 PANEL_W = 152
-ROW_H = 18          # 16 sliders fit above the help line
 HEADER_H = 19
 FOOTER_H = 34
+ROOM = 354 - 13 - HEADER_H - FOOTER_H     # game pixels for the sliders: from under the top bar to above the help line
+ROW_H = max(15, min(20, ROOM // max(1, len(SLIDERS))))    # 18 sliders get 16 each
+TRACK_DROP = min(16, ROW_H - 1)          # the track sits this far under its row's top
 TRACK_X = PANEL_X + 8
 TRACK_W = PANEL_W - 16
 
@@ -80,7 +82,7 @@ class Row:
     def __init__(self, panel: "TuningPanel", spec: SliderSpec, top: int):
         self.spec = spec
         self.top = top
-        self.track_y = top - 16
+        self.track_y = top - TRACK_DROP
         default = getattr(Tuning(), spec.key)
         tick_x = TRACK_X + 1 + round(spec.fraction(default) * (TRACK_W - 3))
         add = panel.sprites.append

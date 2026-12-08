@@ -72,9 +72,12 @@ def towed_gap(game: Campaign) -> float:
 # ------------------------------------------------------------ the lasso
 
 
-def test_the_lasso_is_a_3_level_upgrade_at_500_700_900_on_the_tools_page():
+def test_two_lassos_small_then_large_for_what_the_three_cost():
+    """Clay, 2026-12-07: the old small lasso goes, its price joins the medium one's as the new small
+    lasso, and the large one stays: 1,200 then 900, the same 2,100 in all."""
     game = campaign(10_000)
-    assert LASSO["prices"] == [500, 700, 900]
+    assert LASSO["prices"] == [1200, 900] and sum(LASSO["prices"]) == 500 + 700 + 900
+    assert LASSO["names"] == ["SMALL", "LARGE"]
     assert "lasso" in PAGE_ITEMS["tools"] and "ring" in PAGE_ITEMS["tools"]
     for lv, price in enumerate(LASSO["prices"], start=1):
         o = game.shop.offer("lasso")
@@ -82,13 +85,16 @@ def test_the_lasso_is_a_3_level_upgrade_at_500_700_900_on_the_tools_page():
         assert game.shop.buy("lasso") and game.gear.level("lasso") == lv
     assert game.shop.offer("lasso").blocked == "MAX"
     assert game.credits == 10_000 - 2100
+    assert Haul.level_name(1) == "SMALL LASSO" and Haul.level_name(2) == "LARGE LASSO"
 
 
-def test_each_level_tows_bigger_asteroids():
-    sizes = LASSO["max_size"]
-    assert sizes == sorted(sizes) and sizes[-1] >= 96
-    assert Haul.max_size(0) == 0
-    assert Haul.level_for(sizes[0]) == 1 and Haul.level_for(sizes[0] + 1) == 2 and Haul.level_for(96) == 3
+def test_the_small_lasso_tows_all_but_the_biggest_rocks_and_the_large_one_all():
+    from bitminer.sector import BELT_SIZES, CLUSTER_SIZES, LANDMARK_SIZES, LOOSE_SIZES
+    every = sorted(set(BELT_SIZES + CLUSTER_SIZES + LANDMARK_SIZES + LOOSE_SIZES))
+    biggest = every[-1]
+    assert Haul.max_size(0) == 0 and Haul.max_level() == 2
+    assert all(Haul.level_for(d) == 1 for d in every if d < biggest)
+    assert Haul.level_for(biggest) == 2 and Haul.max_size(2) >= biggest
 
 
 def test_q_needs_a_lasso_and_something_in_reach():
@@ -103,14 +109,17 @@ def test_q_needs_a_lasso_and_something_in_reach():
     assert ("lasso", "nothing") in events
 
 
-def test_a_rock_too_big_for_your_level_says_which_level_you_need():
+def test_a_rock_too_big_for_your_level_says_which_lasso_you_need():
     game = campaign()
     x, y = clear_space(game)
     game.gear.levels["lasso"] = 1
-    rock(game, x + 70, y, 64)
+    i = rock(game, x + 70, y, 64)
+    assert game.haul.target() == (i, True)                  # the small lasso takes a 64
+    game.stage.field.remove(i)
+    rock(game, x + 90, y, 96)
     assert game.haul.target()[1] is False
     events = step(game, lasso=True)
-    assert any(ev[0] == "lasso" and ev[1] == "heavy" and ev[2] == Haul.level_for(64) for ev in events)
+    assert any(ev[0] == "lasso" and ev[1] == "heavy" and ev[2] == 2 for ev in events)
     assert game.haul.rock < 0
 
 
@@ -249,10 +258,10 @@ def place_ring(game: Campaign):
     return game.haul.ring, events
 
 
-def test_the_ring_costs_4000_and_you_have_one_at_a_time():
+def test_the_ring_costs_2000_and_you_have_one_at_a_time():
     game = campaign(10_000)
-    assert RING["price"] == 4000
-    assert game.shop.buy("ring") and game.haul.rings_carried == 1 and game.credits == 6000
+    assert RING["price"] == 2000                              # Clay, 2026-12-07: was 4,000
+    assert game.shop.buy("ring") and game.haul.rings_carried == 1 and game.credits == 8000
     assert game.shop.offer("ring").blocked == "OWNED" and not game.shop.buy("ring")
 
 

@@ -28,6 +28,7 @@ class Sandbox:
         st.regen = True
         st.can_die = True
         self.battle = Battle(st, seed=seed)
+        self.battle.tuning = tuning
         self.waves = Waves(self.battle)
         self.arsenal = Arsenal(st)
         self.respawn_in = 0.0
