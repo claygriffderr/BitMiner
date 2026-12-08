@@ -10,9 +10,10 @@ import math
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from . import effects as E, haul as Hl, hud, items as I, mockups, pix, pixfont, sprites as S, tree as T
+from .palette import rgba
 from .review6 import Review, _top, label, ship_parts
 
 OUTLINE = I.OUTLINE
@@ -115,7 +116,7 @@ def boards(r: Review) -> None:
     kinds = [("BOOST", "boost"), ("SNIPER", "sniper"), ("TURRET", "auto"), ("HULL", "hull"), ("SHIELD", "shield"),
              ("LASSO", "lasso"), ("RING", "ring"), ("DRILL", "drill"), ("MINE", "mine"), ("REPAIR", "repair")]
     r.board("icons_main", [(lbl, S.tight(T.icon(k))) for lbl, k in kinds], 3, gap=10, zoom=2)
-    sigs = [("MISSILES", "missiles_inf"), ("LASER", "laser"), ("RAMPAGE", "rampage"), ("INVULN", "invuln"),
+    sigs = [("MISSILES", "missiles_inf"), ("LASER", "laser"), ("RAGE BEAM", "rampage"), ("INVULN", "invuln"),
             ("NOVA", "supernova"), ("PULSE", "pulse"), ("LASER SENTRY", "sentry_laser"), ("CHAIN", "chain")]
     r.board("icons_sig", [(lbl, S.tight(T.icon(k))) for lbl, k in sigs], 3, gap=12, zoom=2)
 
@@ -123,11 +124,14 @@ def boards(r: Review) -> None:
     n1, sig = br.nodes[1], br.nodes[3]
     items = [("OWNED", T.node_box(br.nodes[0], "owned")), ("CAN BUY", T.node_box(n1, "next")),
              ("CAN'T AFFORD", T.node_box(n1, "short")), ("LOCKED", T.node_box(br.nodes[2], "locked")),
-             ("SIGNATURE", T.node_box(sig, "next")), ("SIG LOCKED", T.node_box(sig, "locked"))]
+             ("SIGNATURE", T.node_box(sig, "next")), ("SIG LOCKED", T.node_box(sig, "locked")),
+             ("BONUS, LIT", T.bonus_box(br.nodes[0], True)), ("BONUS, DARK", T.bonus_box(br.nodes[1], False)),
+             ("BONUS, PICKED", T.bonus_box(br.nodes[0], True, selected=True))]
     r.board("node_states", items, 3, gap=10, hud_piece=True)
 
     chains = [("3 KILLS", T.chain_counter(3, 0.8)), ("12", T.chain_counter(12, 0.9)),
-              ("31, RUNNING OUT", T.chain_counter(31, 0.2)), ("50, MAX", T.chain_counter(50, 1.0, 0))]
+              ("31, RUNNING OUT", T.chain_counter(31, 0.2)), ("50, MAX", T.chain_counter(50, 1.0, 0)),
+              ("RAMPAGE, 6 S LEFT", T.chain_counter(50, 1.0, 0, rage=0.6))]
     r.board("chain_states", chains, 3, gap=10, hud_piece=True)
 
     ls = [("EMPTY", T.laser_sentry(0, 0.0)), ("CHARGING", T.laser_sentry(0, 0.5)), ("READY", T.laser_sentry(0, 1.0)),
@@ -221,72 +225,309 @@ def laser_spin(r: Review) -> None:
     r.anim("laser_spin", frames, 100, (W * k, H * k))
 
 
+def _rage_hud(sc: pix.Scene, W: int, H: int, f: int, rage: float, strength: float) -> None:
+    if strength > 0:
+        sc.blit(T.rage_edges(W, H, strength, f), 0, 0, center=False, glow=0.5, hud=True)
+
+
+def _streak(sc: pix.Scene, trail: list) -> None:
+    """Orange afterimages behind the ship while the rampage doubles its speed."""
+    d = sc.draw()
+    tones = ("rage_hi", "rage", "rage", "rage_dark", "rage_dark")
+    for j in range(1, min(len(trail), 6)):
+        p0, p1 = trail[-j], trail[-j - 1]
+        tone = tones[min(j - 1, len(tones) - 1)]
+        d.line([p0, p1], fill=rgba(tone), width=2 if j < 3 else 1)
+
+
+def _hull_gauge(sc: pix.Scene, value: float, rage: bool, H: int) -> None:
+    g = hud.bar(54, value, "rage_hi" if rage else "ion", "console_mid", h=4)
+    sc.blit(g, 30, H - 11, center=False, glow=0.3, hud=True)
+    label(sc, "HULL", 6, H - 12, "rage_hi" if rage else "hud_dim", centre=False)
+
+
 def rampage(r: Review) -> None:
-    """The chain ticks up to its cap: a big payout for everyone, and with the turret's RAMPAGE every
-    enemy turns and runs for 10 s without firing."""
+    """The chain hits its cap: everyone gets the payout and a rampage. For 10 s the chain bar and the
+    screen's edges burn orange-red, and the ship moves, heals and hits twice as hard."""
     W, H, k = 320, 180, 3
     bg = backdrop(W, H, 73)
-    me = (150, 104)
-    foes = ring_of("infantry", me, 13, 48, 92, 11, 0.0)
-    foes += [Foe("rapid", (40, 40), 3), Foe("guard", (268, 150), 4)]
-    order = sorted(range(13), key=lambda i: foes[i].pos[0])[:4]
+    home = (150, 100)
+    rng = pix.seeded(17)
+    foes = ring_of("infantry", home, 12, 46, 88, 11, 0.0)
+    foes += [Foe("rapid", (40, 40), 3), Foe("guard", (272, 150), 4), Foe("rapid", (290, 30), 5)]
+    for e in foes:
+        e.hp = 2
+    pshots: list[list] = []     # [x, y, vx, vy, foe, rage]
+    eshots: list[Shot] = []
+    trail = []
     frames = []
-    kills = 46
-    aim = ang_to(me, foes[order[0]].pos)
-    banner_at = None
-    for f in range(64):
+    kills, cap_at = 46, None
+    pos = list(home)
+    aim = 0.0
+    hull = 0.45
+    N = 84
+    rage_n = 60
+    for f in range(N):
         sc = pix.Scene(W, H, k)
         sc.base.paste(bg)
-        # Shoot down 4 more to hit 50.
-        if f < 24 and kills < 50:
-            tgt = foes[order[kills - 46]]
-            want = ang_to(me, tgt.pos)
-            aim += max(-25, min(25, ang_diff(want, aim)))
-            for t in (0.3, 0.55, 0.8):
-                p = (me[0] + (tgt.pos[0] - me[0]) * ((t + f * 0.13) % 1), me[1] + (tgt.pos[1] - me[1]) * ((t + f * 0.13) % 1))
-                sc.blit_smooth(S.shot_auto(), p[0], p[1], angle=aim)
-            if f % 6 == 5:
-                tgt.kill()
-                kills += 1
-                if kills == 50:
-                    banner_at = f
-        if banner_at is not None and f == banner_at + 1:
-            for e in foes:
-                if e.alive:
-                    e.flee = True
-                    e.angle = ang_to(me, e.pos)
-        for e in foes:
-            if e.alive and e.flee:
-                a = math.radians(e.angle)
-                sp = 1.6 if e.kind != "rapid" else 3.0
-                e.pos[0] += math.sin(a) * sp
-                e.pos[1] -= math.cos(a) * sp
-            elif e.alive and f % 9 == 0 and e.kind == "infantry" and banner_at is None:
-                pass
-        for e in foes:
-            e.draw(sc, f, me)
-        # Before the rampage they're still shooting at you.
-        if banner_at is None:
-            for i, e in enumerate(foes[:13]):
-                if e.alive and (f + i) % 7 == 0:
-                    p = (e.pos[0] + (me[0] - e.pos[0]) * 0.35, e.pos[1] + (me[1] - e.pos[1]) * 0.35)
-                    sc.blit(S.shot_infantry(f % 2), *p)
-        draw_ship(sc, me, aim, f)
-        ch = T.chain_counter(kills, 1.0 if f % 6 == 5 else 0.75, f)
-        sc.blit(ch, (W - ch.width) // 2, 6, center=False, hud=True)
-        if banner_at is not None and f >= banner_at:
-            age = f - banner_at
-            if age < 26 or age % 2 == 0:
-                b = T.banner("RAMPAGE", "ore", 2)
-                sc.blit(b, (W - b.width) // 2, 34, center=False, glow=0.6, hud=True)
-            pop = T.payout_pop(1000)
-            sc.blit(pop, me[0], me[1] - 18 - min(10, age // 2), glow=0.4, hud=True)
-            if age > 6:
-                label(sc, "THEY FLEE FOR 10 S AND STOP SHOOTING", W // 2, H - 12, "hud_text")
+        age = None if cap_at is None else f - cap_at
+        raging = age is not None and age < rage_n
+        strength = 0.0
+        if age is not None:
+            strength = min(1.0, (age + 1) / 4) if age < rage_n else max(0.0, 1 - (age - rage_n) / 5)
+        # Move: slow drift before, fast loops during the rampage.
+        if raging:
+            t = age / rage_n * TAU * 1.5
+            new = (home[0] + 70 * math.sin(t), home[1] + 32 * math.sin(2 * t))
         else:
-            label(sc, "4 MORE KILLS TO THE CAP", W // 2, H - 12, "hud_dim")
+            new = (pos[0] + (home[0] - pos[0]) * 0.2, pos[1] + (home[1] - pos[1]) * 0.2)
+        trail.append(tuple(pos))
+        pos = list(new)
+        trail = trail[-8:]
+        live = [e for e in foes if e.alive]
+        # Refill the swarm during the rampage.
+        if raging and f % 3 == 0 and len(live) < 15:
+            side = rng.randrange(4)
+            p = [(rng.uniform(10, W - 10), -6), (W + 6, rng.uniform(10, H - 10)),
+                 (rng.uniform(10, W - 10), H + 6), (-6, rng.uniform(10, H - 10))][side]
+            e = Foe("infantry", p, seed=f)
+            e.hp = 2
+            foes.append(e)
+        live = [e for e in foes if e.alive]
+        for e in live:
+            dx, dy = pos[0] - e.pos[0], pos[1] - e.pos[1]
+            n = math.hypot(dx, dy) or 1
+            if n > 40:
+                e.pos[0] += dx / n * 0.5
+                e.pos[1] += dy / n * 0.5
+        # Fire: every 2 frames, twice as often and twice as hard in the rampage.
+        if live and (f % 2 == 0 or raging) and (cap_at is None or raging or age > rage_n + 3):
+            tgt = min(live, key=lambda e: math.hypot(e.pos[0] - pos[0], e.pos[1] - pos[1]))
+            want = ang_to(pos, tgt.pos)
+            aim += max(-40, min(40, ang_diff(want, aim)))
+            dx, dy = tgt.pos[0] - pos[0], tgt.pos[1] - pos[1]
+            n = math.hypot(dx, dy) or 1
+            sp = 9.0
+            pshots.append([pos[0], pos[1], dx / n * sp, dy / n * sp, tgt, raging])
+        for s in pshots:
+            if s[4] is None:
+                continue
+            s[0] += s[2]
+            s[1] += s[3]
+            tgt = s[4]
+            if tgt.alive and math.hypot(tgt.pos[0] - s[0], tgt.pos[1] - s[1]) < 6:
+                tgt.hp -= 2 if s[5] else 1
+                if raging:
+                    sc.blit(pixfont.render("X2", "rage_hi"), tgt.pos[0] + 7, tgt.pos[1] - 9, glow=0.3, hud=True)
+                if tgt.hp <= 0:
+                    tgt.kill()
+                    if cap_at is None:
+                        kills += 1
+                        if kills >= 50:
+                            cap_at = f
+                s[4] = None
+            elif not (0 <= s[0] < W and 0 <= s[1] < H) or not tgt.alive:
+                s[4] = None
+        pshots = [s for s in pshots if s[4] is not None]
+        # They keep shooting at you.
+        if f % 4 == 0 and live:
+            src = live[rng.randrange(len(live))]
+            eshots.append(Shot(src.pos, pos, 2.4))
+        eshots = eshots[-14:]
+        for s in eshots:
+            s.step()
+        # Healing: twice as fast in the rampage.
+        hull = min(1.0, hull + (0.012 if raging else 0.004))
+        for e in foes:
+            e.draw(sc, f, pos)
+        for s in eshots:
+            s.draw(sc, f)
+        if raging:
+            _streak(sc, trail + [tuple(pos)])
+        for s in pshots:
+            spr = T.rage_shot(S.shot_auto()) if s[5] else S.shot_auto()
+            sc.blit_smooth(spr, s[0], s[1], angle=ang_to((0, 0), (s[2], s[3])))
+        draw_ship(sc, pos, aim, f, thrust=raging)
+        _rage_hud(sc, W, H, f, 0, strength)
+        if raging:
+            ch = T.chain_counter(50, 1.0, f, rage=1 - age / rage_n)
+        else:
+            ch = T.chain_counter(min(kills, 50) if cap_at is None else 0, 1.0 if f % 6 == 5 else 0.75, f)
+        sc.blit(ch, (W - ch.width) // 2, 6, center=False, hud=True)
+        _hull_gauge(sc, hull, raging, H)
+        if age is not None and age < 26:
+            if age < 18 or age % 2 == 0:
+                b = T.banner("RAMPAGE", "rage", 2)
+                sc.blit(b, (W - b.width) // 2, 30, center=False, glow=0.7, hud=True)
+            sc.blit(T.payout_pop(1000), pos[0], pos[1] - 18 - min(10, age // 2), glow=0.4, hud=True)
+        if raging:
+            label(sc, "X2 SPEED, DAMAGE AND HEALING FOR 10 S", W // 2 + 30, H - 12, "rage_hi")
+        elif age is not None:
+            label(sc, "BACK TO NORMAL. THE CHAIN STARTS OVER", W // 2 + 30, H - 12, "hud_dim")
+        else:
+            label(sc, f"{50 - kills} MORE KILLS TO THE CAP", W // 2 + 30, H - 12, "hud_dim")
         frames.append(sc.render())
     r.anim("rampage", frames, 90, (W * k, H * k))
+
+
+def _rage_scene(W, H, k, bg, f, age, rage_n) -> pix.Scene:
+    sc = pix.Scene(W, H, k)
+    sc.base.paste(bg)
+    return sc
+
+
+def rage_beam(r: Review) -> None:
+    """Option: the turret's signature turns every rampage into a 10 s constant beam you aim like a gun."""
+    W, H, k = 320, 180, 3
+    bg = backdrop(W, H, 91)
+    me = (96, 104)
+    foes = ring_of("infantry", (220, 90), 16, 10, 62, 23, 0.0)
+    foes += [Foe("rapid", (250, 30), 2), Foe("rapid", (280, 150), 6)]
+    tank = Foe("tank", (250, 120))
+    tank.hp = 1.0
+    foes.append(tank)
+    rng = pix.seeded(5)
+    eshots: list[Shot] = []
+    frames = []
+    N, rage_n = 60, 60
+    L = 230
+    ang = 40.0
+    for f in range(N):
+        sc = pix.Scene(W, H, k)
+        sc.base.paste(bg)
+        live = [e for e in foes if e.alive]
+        # Sweep the beam back and forth across the swarm, which keeps pouring in.
+        ang = 72 + 38 * math.sin(f / N * TAU * 1.5)
+        if f % 2 == 0 and len(live) < 22:
+            p = (W + 6, rng.uniform(15, H - 15)) if f % 4 else (rng.uniform(170, W - 10), -6 if f % 8 else H + 6)
+            foes.append(Foe("infantry" if f % 6 else "rapid", p, seed=f))
+        for e in live:
+            if e.kind == "tank":
+                continue
+            dx, dy = me[0] - e.pos[0], me[1] - e.pos[1]
+            n = math.hypot(dx, dy) or 1
+            if n > 60:
+                e.pos[0] += dx / n * 1.2
+                e.pos[1] += dy / n * 1.2
+        if f % 4 == 0 and live:
+            src = live[rng.randrange(len(live))]
+            eshots.append(Shot(src.pos, me, 2.4))
+        for s in eshots:
+            s.step()
+            if s.gone < 0:
+                sa = ang_to(me, s.pos)
+                if abs(ang_diff(sa, ang)) < 5 and math.hypot(s.pos[0] - me[0], s.pos[1] - me[1]) < L:
+                    s.gone = 0
+        for e in live:
+            ea = ang_to(me, e.pos)
+            if abs(ang_diff(ea, ang)) < 5 and math.hypot(e.pos[0] - me[0], e.pos[1] - me[1]) < L:
+                if e.kind == "tank":
+                    e.hp = max(0.0, e.hp - 0.05)
+                    sc.blit(pix.recolor(E.beam_contact("player", f), T.ION_TO_RAGE), *e.pos)
+                    if e.hp <= 0:
+                        e.kill()
+                else:
+                    e.kill()
+        for e in foes:
+            e.draw(sc, f, me)
+        for s in eshots:
+            s.draw(sc, f)
+        eshots = eshots[-12:]
+        beam = T.rage_shot(I.laser_burst(L, f) if f < 2 else S.laser_player(L, f))
+        c = fwd(me, ang, 9 + L / 2)
+        sc.blit_smooth(beam, c[0], c[1], angle=ang, glow=1.0)
+        draw_ship(sc, me, ang, f, thrust=True)
+        _rage_hud(sc, W, H, f, 0, 1.0)
+        ch = T.chain_counter(50, 1.0, f, rage=1 - f / rage_n)
+        sc.blit(ch, (W - ch.width) // 2, 6, center=False, hud=True)
+        label(sc, "RAGE BEAM: ON FOR THE WHOLE RAMPAGE", W // 2, H - 12, "rage_hi")
+        frames.append(sc.render())
+    r.anim("rage_beam", frames, 90, (W * k, H * k))
+
+
+def missile_storm(r: Review) -> None:
+    """Option: the turret's signature pours out homing missiles nonstop for the rampage's 10 s."""
+    W, H, k = 320, 180, 3
+    bg = backdrop(W, H, 97)
+    me = (96, 104)
+    foes = ring_of("infantry", (220, 90), 16, 10, 62, 23, 0.0)
+    foes += [Foe("rapid", (250, 30), 2), Foe("rapid", (280, 150), 6)]
+    tank = Foe("tank", (250, 120))
+    foes.append(tank)
+    rng = pix.seeded(8)
+    eshots: list[Shot] = []
+    missiles: list[list] = []   # x, y, vx, vy, target, boom frame
+    frames = []
+    N, rage_n = 60, 60
+    aim = 70.0
+    for f in range(N):
+        sc = pix.Scene(W, H, k)
+        sc.base.paste(bg)
+        live = [e for e in foes if e.alive]
+        if f % 2 == 0 and live:
+            side = 1 if (f // 2) % 2 else -1
+            a = math.radians(aim + 90 * side)
+            tgt = live[rng.randrange(len(live))]
+            missiles.append([me[0], me[1], math.sin(a) * 2.5, -math.cos(a) * 2.5, tgt, -1])
+        if f % 4 == 0 and live:
+            src = live[rng.randrange(len(live))]
+            eshots.append(Shot(src.pos, me, 2.4))
+        eshots = eshots[-12:]
+        if f % 3 == 0 and len(live) < 22:
+            foes.append(Foe("infantry", (W + 6, rng.uniform(20, H - 20)), seed=f))
+        for e in live:
+            if e.kind != "tank" and e.pos[0] > 200:
+                e.pos[0] -= 1.0
+        for s in eshots:
+            s.step()
+        for m in missiles:
+            if m[5] >= 0:
+                continue
+            tgt = m[4]
+            if not tgt.alive:
+                alive = [e for e in foes if e.alive]
+                if not alive:
+                    m[5] = 0
+                    continue
+                tgt = m[4] = min(alive, key=lambda e: math.hypot(e.pos[0] - m[0], e.pos[1] - m[1]))
+            dx, dy = tgt.pos[0] - m[0], tgt.pos[1] - m[1]
+            n = math.hypot(dx, dy) or 1
+            m[2] += dx / n * 1.6
+            m[3] += dy / n * 1.6
+            sp = math.hypot(m[2], m[3])
+            if sp > 6.5:
+                m[2] *= 6.5 / sp
+                m[3] *= 6.5 / sp
+            m[0] += m[2]
+            m[1] += m[3]
+            if n < 9:
+                m[5] = 0
+                if tgt.kind == "tank":
+                    tgt.hp = max(0.0, tgt.hp - 0.12)
+                    if tgt.hp <= 0:
+                        tgt.kill()
+                else:
+                    tgt.kill()
+        for e in foes:
+            e.draw(sc, f, me)
+        for s in eshots:
+            s.draw(sc, f)
+        for m in missiles:
+            if m[5] < 0:
+                sc.blit_smooth(S.missile_player(f), m[0], m[1], angle=ang_to((0, 0), (m[2], m[3])))
+                d = sc.draw()
+                d.line([(m[0] - m[2] * 0.6, m[1] - m[3] * 0.6), (m[0] - m[2] * 1.4, m[1] - m[3] * 1.4)], fill=rgba("rage_hi"))
+                d.point((m[0] - m[2] * 2, m[1] - m[3] * 2), fill=rgba("rage_dark"))
+            elif m[5] < 5:
+                sc.blit(S.explosion(m[5], "player", 16, 3), m[0], m[1])
+                m[5] += 1
+        draw_ship(sc, me, aim, f, thrust=True)
+        _rage_hud(sc, W, H, f, 0, 1.0)
+        ch = T.chain_counter(50, 1.0, f, rage=1 - f / rage_n)
+        sc.blit(ch, (W - ch.width) // 2, 6, center=False, hud=True)
+        label(sc, "MISSILE STORM: NONSTOP MISSILES FOR THE RAMPAGE", W // 2, H - 12, "rage_hi")
+        frames.append(sc.render())
+    r.anim("missile_storm", frames, 90, (W * k, H * k))
 
 
 def invulnerability(r: Review) -> None:
@@ -513,39 +754,32 @@ def laser_sentry(r: Review) -> None:
     r.anim("laser_sentry", frames, 100, (W * k, H * k))
 
 
-def anims(r: Review) -> None:
-    laser_spin(r)
-    rampage(r)
-    invulnerability(r)
-    supernova(r)
-    ring_pulse(r)
-    laser_sentry(r)
-
-
 # ---------------------------------------------------------------- mocks
 
-SHIP_OWNED = {"boost": 1, "sniper": 2, "turret": 3, "hull": 1, "shield": 0}
+SHIP_OWNED = {"boost": 1, "sniper": 2, "turret": 1, "hull": 1, "shield": 0}
 BASE_OWNED = {"mining": 3, "sentries": 2}
 
 
-def station_mock(page: str) -> pix.Scene:
+def frozen_game() -> Image.Image:
+    """The fight behind the tree, frozen: the menu pauses the game."""
     sc = pix.Scene()
     sc.blit(mockups.space_backdrop(seed=31), 0, 0, center=False)
-    mockups.scatter_asteroids(sc, 12, 10, [(0, 100, 230, 300), (220, 0, 640, 360)], sizes=(8, 10, 12, 16))
-    base = (112, 196)
+    mockups.scatter_asteroids(sc, 12, 14, [(0, 0, 640, 360)], sizes=(8, 10, 12, 16))
+    base = (300, 190)
     sc.blit(S.home_base(0), *base)
-    body, fl = ship_parts(6, (), 0)
-    sc.blit_smooth(body, base[0] + 18, base[1] - 18, angle=45, outline=OUTLINE, overlay=fl)
-    label(sc, "DOCKED", base[0], base[1] + 40, "ion_hi")
+    for i, e in enumerate(ring_of("infantry", (470, 120), 8, 10, 50, 3, 0.0)):
+        sc.blit(S.infantry(i % 2, angle=ang_to(e.pos, base)), *e.pos)
+    return sc.base
+
+
+def tree_mock(page: str, selected, scroll: int = 0) -> pix.Scene:
     if page == "ship":
-        panel = T.tree_panel("ship", T.ship_page(SHIP_OWNED), 3150, (2, 3))
+        branches, owned = T.ship_page(SHIP_OWNED), SHIP_OWNED
     else:
-        panel = T.tree_panel("base", T.base_page(BASE_OWNED), 3150, (1, 3))
-    x = 640 - panel.width - 6
-    sc.blit(panel, x, 40, center=False, hud=True)
-    hb = T.hints_bar()
-    sc.blit(hb, x + (panel.width - hb.width) // 2, 40 + panel.height + 6, center=False, glow=0, hud=True)
-    _top(sc, wave="WAVE 14", state="HIDDEN", credits="3,150")
+        branches = T.base_page(BASE_OWNED)
+    screen = T.tree_screen(page, branches, 3150, selected, scroll, frozen=frozen_game())
+    sc = pix.Scene()
+    sc.blit(screen, 0, 0, center=False, glow=0.55)
     return sc
 
 
@@ -588,11 +822,90 @@ def in_game_mock() -> pix.Scene:
 
 
 def mocks(r: Review) -> None:
-    for page in ("ship", "base"):
-        station_mock(page).render().save(r.dest / "mock" / f"tree_{page}.png", optimize=True)
+    hull_y = T.tree_layout(T.ship_page(SHIP_OWNED)).main[(3, 0)][1]
+    shots = [("tree_ship", tree_mock("ship", (1, 2, "main"))),
+             ("tree_ship_bonus", tree_mock("ship", (3, 0, "bonus"), scroll=hull_y - 30)),
+             ("tree_base", tree_mock("base", (1, 2, "bonus")))]
+    for name, sc in shots:
+        sc.render().save(r.dest / "mock" / f"{name}.png", optimize=True)
     sc = in_game_mock()
     sc.render().save(r.dest / "mock" / "in_game.png", optimize=True)
     sc.render(crt=True).save(r.dest / "mock" / "in_game_crt.png", optimize=True)
+
+
+def bonus_glow(r: Review) -> None:
+    """Buying Sniper 3: a glow runs round its box, down the line, and lights its +20% bonus."""
+    before = T.ship_page(SHIP_OWNED)
+    after = T.ship_page({**SHIP_OWNED, "sniper": 3})
+    key = (1, 2)
+    lay = T.tree_layout(before)
+    x0, y0 = lay.main[(1, 1)]
+    cx0, cy0 = T.VIEW_X + x0 - 14, T.VIEW_Y + y0 - 12
+    W, H, k = 300, 72, 4
+    frozen = frozen_game()
+    frames = []
+    run_n = 34
+    N = 8 + 2 + run_n + 14
+    for f in range(N):
+        if f < 8:
+            content = T.tree_content("SHIP", before, 3150, (1, 2, "main"), blink=(f // 3) % 2 == 0)
+            credits = 3150
+            branches = before
+        else:
+            credits = 350
+            branches = after
+            if f < 10:
+                img, ly = T.tree_content("SHIP", after, credits, None, pending=key)
+                bx, by = ly.main[key]
+                img.alpha_composite(T.node_box(after[1].nodes[2], "owned", flash=True), (bx, by))
+                content = (img, ly)
+            elif f < 10 + run_n:
+                t = (f - 10) / (run_n - 1)
+                img, ly = T.tree_content("SHIP", after, credits, None, pending=key)
+                node = after[1].nodes[2]
+                flash = T.glow_run(img, ly, key, t, node)
+                if flash > 0:
+                    bx, by = ly.bonus[key]
+                    img.alpha_composite(T.bonus_box(node, True, flash=1 - flash if flash < 1 else 0.0), (bx, by))
+                content = (img, ly)
+            else:
+                content = T.tree_content("SHIP", after, credits, (1, 2, "main"))
+        screen = T.tree_screen("ship", branches, credits, (1, 2, "main"), 0, content=content, frozen=frozen)
+        sc = pix.Scene(W, H, k)
+        sc.blit(screen.crop((cx0, cy0, cx0 + W, cy0 + H)), 0, 0, center=False, glow=0.7)
+        frames.append(sc.render())
+    r.anim("bonus_glow", frames, 45, (W * k, H * k))
+
+
+def tree_scroll(r: Review) -> None:
+    """The tree sits in a window you scroll with the wheel. The game waits behind it."""
+    branches = T.ship_page(SHIP_OWNED)
+    lay = T.tree_layout(branches)
+    top = max(0, lay.height - T.VIEW_H)
+    frozen = frozen_game()
+    content = T.tree_content("SHIP", branches, 3150, (1, 2, "main"))
+    frames = []
+    seq = [0] * 8 + [int(top * (1 - math.cos(math.pi * i / 19)) / 2) for i in range(20)] + [top] * 8 + \
+          [int(top * (1 + math.cos(math.pi * i / 19)) / 2) for i in range(20)]
+    for s in seq:
+        screen = T.tree_screen("ship", branches, 3150, (1, 2, "main"), s, content=content, frozen=frozen)
+        sc = pix.Scene(640, 360, 2)
+        sc.blit(screen, 0, 0, center=False, glow=0.55)
+        frames.append(sc.render())
+    r.anim("tree_scroll", frames, 60, (1280, 720))
+
+
+def anims(r: Review) -> None:
+    bonus_glow(r)
+    tree_scroll(r)
+    rampage(r)
+    rage_beam(r)
+    missile_storm(r)
+    laser_spin(r)
+    invulnerability(r)
+    supernova(r)
+    ring_pulse(r)
+    laser_sentry(r)
 
 
 def build(dest: Path) -> dict:
