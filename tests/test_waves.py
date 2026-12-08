@@ -1,5 +1,6 @@
-"""Sprint 12, the pacing guide's sprint B: waves on a shrinking timer, sized by a threat budget,
-tanks with escorts, massive waves released in parts, and the work that lets 200 ships fly at once."""
+"""Sprint 12, the pacing guide's sprint B: waves sized by a threat budget, tanks with escorts, massive
+waves released in parts, and the work that lets 200 ships fly at once. Sprint 13: the next wave waits
+until the last one is nearly beaten, and a tank's old missiles blow up when it fires again."""
 
 import math
 
@@ -23,51 +24,128 @@ def threat(counts: dict) -> float:
     return sum(n * FLEET["threat"][kind] for kind, n in counts.items())
 
 
-# ------------------------------------------------------------ the timer
+# ------------------------------------------------------------ when the next wave leaves
+# Clay, 2026-12-07: the next wave waits until about 10% of the last one is left, so they overlap a
+# little but you never fight two whole waves at once.
+
+PLAIN = {"name": "TEST", "mix": {"infantry": 100}, "formations": ["line"]}
 
 
-def test_the_gap_between_waves_shrinks_to_its_floor():
-    *_, fleet = fleet_on_a_stage()
-    assert fleet.gap_after(1) == FLEET["gap_start"] == 120
-    assert fleet.gap_after(2) == 116
-    assert fleet.gap_after(20) == FLEET["gap_min"] == 45
-    assert fleet.gap_after(29) == 45
-    assert all(fleet.gap_after(n) >= fleet.gap_after(n + 1) for n in range(1, 29))
+def plain_spec(size: int = 20, **kw) -> dict:
+    """Waves of exactly `size` infantry (1 threat point each)."""
+    budget = {"base": size, "per_wave": 0, "per_wave_sq": 0, "late_from": 10 ** 6, "late_base": 0, "late_step": 0}
+    return dict(FLEET, recipes=[PLAIN], budget=budget, first=1.0, cap=10 ** 6, **kw)
 
 
-def test_the_schedule_matches_the_pacing_guide():
-    """Wave 6 at 10:20, wave 20 at 27:35, and the first massive wave at 35:05."""
-    *_, fleet = fleet_on_a_stage()
-    at = {1: float(FLEET["first"])}
-    for n in range(1, 50):
-        at[n + 1] = at[n] + fleet.gap_after(n)
-    assert at[1] == 60
-    assert at[6] == 10 * 60 + 20
-    assert at[20] == pytest.approx(27 * 60 + 35, abs=2)
-    assert at[30] == pytest.approx(35 * 60 + 5, abs=2)
-    assert at[31] - at[30] == FLEET["cooloff"] == 150        # the cool-off after a massive wave
-    assert at[40] == pytest.approx(44 * 60 + 25, abs=5)
+def wave_ships(st, n: int) -> list:
+    return [e for e in st.enemies if e.wave == n and e.alive and e.kind != "mothership"]
 
 
-def test_the_wave_gap_slider_stretches_the_timer():
+def kill(ships: list, count: int) -> None:
+    for e in ships[:count]:
+        e.alive = False
+
+
+def test_the_next_wave_waits_until_a_tenth_of_the_last_is_left():
+    st, battle, ms, fleet = fleet_on_a_stage(spec=plain_spec(20, gap_min=5.0), home=(2600.0, 2000.0))
+    tick(st, battle, 1.5, fleet)
+    first = wave_ships(st, 1)
+    assert fleet.number == 1 and len(first) == 20 and fleet.strength == 1.0
+    assert fleet.next_at() == pytest.approx(0.10)                  # the NEXT WAVE AT slider's start
+    tick(st, battle, 30.0, fleet)                                  # long past the shortest gap: still waiting
+    assert fleet.number == 1 and fleet.gate == "wave" and fleet.next_in is None
+    kill(first, 17)
+    tick(st, battle, 1.0, fleet)
+    assert fleet.number == 1 and fleet.strength == pytest.approx(0.15)
+    kill(wave_ships(st, 1), 1)                                     # two of twenty left: 10%
+    events = tick(st, battle, 0.5, fleet)
+    assert fleet.number == 2 and any(ev[:2] == ("wave", 2) for ev in events)
+    assert len(wave_ships(st, 1)) == 2 and fleet.strength == 1.0    # the new one counts from now
+
+
+def test_a_wave_never_leaves_sooner_than_the_shortest_gap():
+    st, battle, ms, fleet = fleet_on_a_stage(spec=plain_spec(10, gap_min=8.0), home=(2600.0, 2000.0))
+    tick(st, battle, 1.5, fleet)
+    kill(wave_ships(st, 1), 10)                                    # the whole wave gone at once
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 1 and fleet.gate == "timer"
+    assert fleet.next_in == pytest.approx(8.0 - 1.0, abs=0.1)        # counting down from its launch
+    tick(st, battle, 6.5, fleet)
+    assert fleet.number == 1
+    tick(st, battle, 0.6, fleet)
+    assert fleet.number == 2
+
+
+def test_a_tank_counts_for_its_threat_not_as_one_ship():
+    """With every escort gone but the tank still out, most of the wave's strength is still there."""
+    spec = dict(FLEET, first=1.0, cap=10 ** 6, gap_min=1.0)
+    st, battle, ms, fleet = fleet_on_a_stage(spec=spec, home=(2600.0, 2000.0))
+    fleet.launched = 11                                           # wave 12: the first siege
+    tick(st, battle, 1.5, fleet)
+    ships = wave_ships(st, 12)
+    tank = next(e for e in ships if e.kind == "tank")
+    kill([e for e in ships if e is not tank], len(ships))
+    tick(st, battle, 2.0, fleet)
+    assert len(wave_ships(st, 12)) == 1 and fleet.number == 12
+    assert fleet.strength == pytest.approx(FLEET["threat"]["tank"] / fleet.current)
+    assert fleet.strength > 0.10
+    tank.alive = False
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 13
+
+
+def test_the_next_wave_at_slider_sets_the_share():
+    tuning = Tuning()
+    st, battle, ms, fleet = fleet_on_a_stage(spec=plain_spec(20, gap_min=1.0), tuning=tuning, home=(2600.0, 2000.0))
+    tuning.next_wave_at = 0
+    tick(st, battle, 1.5, fleet)
+    kill(wave_ships(st, 1), 19)
+    tick(st, battle, 3.0, fleet)
+    assert fleet.number == 1                                       # 0%: every ship must go
+    tuning.next_wave_at = 50
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 2
+    kill(wave_ships(st, 2), 9)
+    tick(st, battle, 2.0, fleet)
+    assert fleet.number == 2                                       # 11 of 20 left
+    kill(wave_ships(st, 2), 1)
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 3                                       # half left
+    assert Tuning().next_wave_at == 10
+
+
+def test_a_wave_you_leave_alone_holds_the_next_only_so_long():
+    st, battle, ms, fleet = fleet_on_a_stage(spec=plain_spec(10, gap_min=1.0, stall=20.0), home=(2600.0, 2000.0))
+    tick(st, battle, 1.5, fleet)
+    tick(st, battle, 12.0, fleet)
+    kill(wave_ships(st, 1), 1)                                     # a loss starts the wait again
+    tick(st, battle, 19.0, fleet)
+    assert fleet.number == 1 and fleet.quiet == pytest.approx(19.0, abs=0.2)
+    tick(st, battle, 1.5, fleet)
+    assert fleet.number == 2 and len(wave_ships(st, 1)) == 9
+
+
+def test_the_wave_gap_slider_stretches_the_waits():
     tuning = Tuning()
     *_, fleet = fleet_on_a_stage(tuning=tuning)
+    assert fleet.wait("gap_min") == FLEET["gap_min"] and fleet.wait("cooloff") == FLEET["cooloff"]
+    assert fleet.wait("stall") == FLEET["stall"]
     tuning.wave_gap = 0.5
-    assert fleet.gap_after(1) == 60 and fleet.gap_after(30) == 75
+    assert fleet.wait("gap_min") == FLEET["gap_min"] / 2 and fleet.wait("stall") == FLEET["stall"] / 2
     tuning.wave_gap = 2.0
-    assert fleet.gap_after(25) == 90
+    assert fleet.wait("cooloff") == FLEET["cooloff"] * 2
 
 
 def test_a_wave_waits_while_too_many_enemies_are_out():
-    spec = dict(FLEET, cap=6, first=1.0, gap_start=2.0, gap_min=2.0, gap_step=0.0)
+    spec = dict(FLEET, cap=6, first=1.0, gap_min=2.0)
     st, battle, ms, fleet = fleet_on_a_stage(spec=spec, home=(2600.0, 2000.0))
     battle.add_group("infantry", 6, 2300.0, 2000.0, warp=False)
     tick(st, battle, 3.0, fleet)
-    assert fleet.number == 0 and fleet.held and fleet.next_in is None
+    assert fleet.number == 0 and fleet.held and fleet.gate == "cap" and fleet.next_in is None
     for e in st.enemies[1:4]:
         e.alive = False
     tick(st, battle, 0.5, fleet)
-    assert fleet.number == 1 and not fleet.held and fleet.next_in is not None
+    assert fleet.number == 1 and not fleet.held
 
 
 # ------------------------------------------------------------ size
@@ -204,14 +282,26 @@ def test_a_massive_wave_leaves_in_parts_then_the_fleet_cools_off():
     st, battle, ms, fleet = fleet_on_a_stage(spec=spec, home=(2600.0, 2000.0))
     events = tick(st, battle, 1.5, fleet)
     assert any(ev[:3] == ("wave", 1, "MASSIVE WAVE") and ev[3] == 32 for ev in events)
-    out = lambda: [e for e in st.enemies if e.kind != "mothership"]
+    out = lambda: [e for e in st.enemies if e.kind != "mothership" and e.alive]
     assert 5 <= len(out()) <= 8 and len(fleet.parts) == 4
-    assert fleet.timer == pytest.approx(FLEET["cooloff"], abs=1.0)
+    # The ships still in the hangar count: with the first group gone, the wave is still nearly whole.
+    kill(out(), 99)
+    tick(st, battle, 0.5, fleet)
+    assert fleet.strength > 0.6 and fleet.number == 1
     events = tick(st, battle, 8.5, fleet)
-    assert len(out()) == 32 and not fleet.parts
+    assert len(out()) >= 24 and not fleet.parts
     assert [ev[2] for ev in events if ev[0] == "wave_part"] == [2, 3, 4, 5]
     assert all(e.wave == 1 for e in out())
     assert fleet.number == 1                                # nothing else launched meanwhile
+    # Beaten, the fleet cools off before the next.
+    kill(out(), len(out()))
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 1 and fleet.gate == "timer"
+    assert fleet.next_in == pytest.approx(FLEET["cooloff"], abs=1.0)
+    tick(st, battle, FLEET["cooloff"] - 1.0, fleet)
+    assert fleet.number == 1
+    tick(st, battle, 1.5, fleet)
+    assert fleet.number == 2
 
 
 def test_the_parts_of_a_massive_wave_leave_from_different_sides_of_the_hangar():
@@ -273,6 +363,43 @@ def test_a_tank_closes_to_range_then_holds_and_fires_volleys():
     assert not tank.pods_loaded
     tick(st, battle, AI["tank"]["reload_show"])
     assert tank.pods_loaded
+
+
+def test_a_tanks_old_missiles_blow_up_half_a_second_after_its_next_salvo():
+    """Clay, 2026-12-07: tank missiles blow up within 0.5 s of the tank's next salvo, hit or miss."""
+    st, battle, tank = tank_stage(at=(2500.0, 2000.0))
+    battle.tuning = Tuning()
+    assert battle.missile_fuse() == 0.5
+    every = AI["tank"]["volley_every"]
+    tank.brain.volley_in = 0.0
+    tick(st, battle, 0.5)
+    first = [m for m in st.missiles if m.by == tank.uid]
+    assert len(first) == AI["tank"]["volley"]
+    assert all(m.life <= every + 0.5 + 1e-6 for m in first)  # never longer than a salvo gap plus the fuse
+    tank.brain.volley_in = 0.0                               # the next salvo, early
+    tick(st, battle, 0.45)
+    alive = [m for m in st.missiles if m in first]
+    assert len(alive) == len(first)                          # still flying within the fuse, nowhere near you
+    tick(st, battle, 0.1)
+    assert not any(m in first for m in st.missiles)          # gone, hit or miss
+    assert sum(1 for m in st.missiles if m.by == tank.uid) == AI["tank"]["volley"]   # the new salvo flies on
+    assert st.hull == st.hull_max
+
+
+def test_the_missile_fuse_slider_sets_how_long_they_last_after_the_next_salvo():
+    st, battle, tank = tank_stage(at=(2500.0, 2000.0))
+    tuning = Tuning()
+    tuning.missile_fuse = 2.0
+    battle.tuning = tuning
+    tank.brain.volley_in = 0.0
+    tick(st, battle, 0.5)
+    first = [m for m in st.missiles if m.by == tank.uid]
+    assert len(first) == AI["tank"]["volley"]
+    tank.brain.volley_in = 0.0
+    tick(st, battle, 1.8)
+    assert all(m in st.missiles for m in first)
+    tick(st, battle, 0.3)
+    assert not any(m in st.missiles for m in first)
 
 
 def test_tank_missiles_hurt_a_ship_that_sits_still():

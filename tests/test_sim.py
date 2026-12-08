@@ -138,7 +138,7 @@ def test_the_bot_sets_its_drill_and_sells_ore_by_hand():
 
 
 def test_the_bot_sets_the_ring_tows_ore_into_it_and_lets_it_sell():
-    game, bot = scene(buy=["drill"] * 3 + ["lasso"] * 3 + ["ring", "boost"])
+    game, bot = scene(buy=["drill"] * 3 + ["lasso"] * 2 + ["ring", "boost"])
     seen = run(game, bot, 150)
     ring = game.haul.ring
     assert game.haul.has_ring() and game.haul.rings_carried == 0
@@ -149,7 +149,7 @@ def test_the_bot_sets_the_ring_tows_ore_into_it_and_lets_it_sell():
 
 
 def test_the_bot_pulls_a_useless_rock_out_of_the_ring():
-    game, bot = scene(buy=["lasso"] * 3 + ["ring"])
+    game, bot = scene(buy=["lasso"] * 2 + ["ring"])
     run(game, bot, 12)
     ring = game.haul.ring
     assert game.haul.has_ring()

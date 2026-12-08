@@ -201,7 +201,7 @@ def test_squads_march_fast_a_long_way_then_slow_to_search():
 # ------------------------------------------------------------ waves
 
 
-def test_waves_come_on_a_timer_whether_or_not_the_last_one_is_beaten():
+def test_the_first_wave_comes_on_the_clock_and_the_next_once_it_is_nearly_beaten():
     st, battle, ms = hunt_stage(home=(2600.0, 2000.0))
     fleet = Fleet(battle, ms)
     events = tick(st, battle, FLEET["first"] - 0.5, fleet)
@@ -210,11 +210,13 @@ def test_waves_come_on_a_timer_whether_or_not_the_last_one_is_beaten():
     assert fleet.number == 1 and any(ev[:3] == ("wave", 1, FLEET["recipes"][0]["name"]) for ev in events)
     first = [e for e in st.enemies if e.alive and e.kind != "mothership"]
     assert first and all(e.wave == 1 for e in first)
-    # The next leaves `gap_start` seconds later, with every ship of the first still out.
-    tick(st, battle, FLEET["gap_start"] - 1.5, fleet)
+    # With every ship of the first still out, the next one waits, however long.
+    tick(st, battle, 60.0, fleet)
     assert fleet.number == 1
-    tick(st, battle, 1.5, fleet)
-    assert fleet.number == 2 and all(e.alive for e in first)
+    for e in first:
+        e.alive = False
+    tick(st, battle, 0.5, fleet)
+    assert fleet.number == 2
 
 
 def test_waves_leave_from_the_mothership_toward_where_they_think_you_are():

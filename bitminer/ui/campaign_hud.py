@@ -3,7 +3,8 @@
 - Lower right: the ship console (`campaign_console.py`): only the weapons you own, shield (NONE
   until you buy one), hull and armor, the drills you carry and your downs. Hidden while the
   station screen is open.
-- Top: kills and enemies out on the left; the wave, the time to the next launch and whether the
+- Top: kills and enemies out on the left; the wave, then either how much of it is left and the share
+  the next one waits for ("64% LEFT  NEXT AT 10%") or the time to the next launch, and whether the
   enemy knows where you are (HIDDEN or SPOTTED) in the middle; ore carried and credits on the right.
   From three waves before a massive wave, "MASSIVE WAVE IN 3" (then 2, then 1) blinks under the alerts.
 - Alerts under the top bar: a wave on its way, being spotted or lost, drills set, hit, lost, floating
@@ -26,6 +27,7 @@ import arcade
 
 from art import hud
 
+from ..combat.haul import Haul
 from ..combat.specs import DRILLS
 from ..graphics.textures import GameTextures, tex
 from .campaign_console import CampaignConsole
@@ -141,8 +143,8 @@ class CampaignHud(CombatHud):
             i, ok = target
             if ok:
                 return "Q  TOW THIS ASTEROID"
-            need = haul.level_for(int(st.field.size[i])) or 3
-            return f"TOO BIG FOR YOUR LASSO: NEEDS LEVEL {need}"
+            need = haul.level_for(int(st.field.size[i])) or haul.max_level()
+            return f"TOO BIG FOR YOUR LASSO: NEEDS THE {haul.level_name(need)}"
         if haul.rings_carried > 0 and not st.ship_down:
             return "HOLD T  PLACE YOUR COLLECTOR RING"
         return ""
@@ -157,8 +159,13 @@ class CampaignHud(CombatHud):
         wave_txt = f"WAVE {fleet.number}" if fleet.number else "GET READY"
         known = game.hunt.known
         state_txt = "SPOTTED" if known else "HIDDEN"
-        wait = fleet.next_in
-        next_txt = "NEXT HELD" if wait is None else f"NEXT {clock_text(wait)}"
+        if fleet.gate == "wave":
+            # Waiting for the wave out now to thin out: how much is left, and the share the next waits for.
+            next_txt = f"{int(math.ceil(fleet.strength * 100 - 1e-6))}% LEFT  NEXT AT {int(round(fleet.next_at() * 100))}%"
+        elif fleet.gate == "cap":
+            next_txt = "NEXT HELD"
+        else:
+            next_txt = f"NEXT {clock_text(fleet.next_in or 0.0)}"
         mid_w = text_width(wave_txt) + text_width(next_txt) + text_width(state_txt) + 32
         self._plate("mid", mid_w, "top_mid", VIEW_H - 6 - 15)
         left = (VIEW_W - mid_w) // 2
@@ -211,7 +218,7 @@ class CampaignHud(CombatHud):
             elif kind == "lasso":
                 text = {"none": "BUY A LASSO AT THE STATION (TOOLS PAGE)", "nothing": "NOTHING IN REACH TO TOW"}.get(ev[1])
                 if ev[1] == "heavy":
-                    text = f"TOO BIG FOR YOUR LASSO: NEEDS LEVEL {ev[2]}"
+                    text = f"TOO BIG FOR YOUR LASSO: NEEDS THE {Haul.level_name(ev[2])}"
             elif kind == "ring_none":
                 text = "YOUR RING IS ALREADY OUT" if ev[1] == "placed" else "BUY A COLLECTOR RING AT THE STATION"
             elif kind == "ring_set":
@@ -227,7 +234,10 @@ class CampaignHud(CombatHud):
                 if ev[1] in ("repair", "ring_repair"):
                     text = name
                 elif ev[1] == "lasso" and len(ev) > 3 and ev[3] == 1:
-                    text = "BOUGHT: LASSO. PRESS Q BY AN ASTEROID TO TOW IT"
+                    text = f"BOUGHT: {Haul.level_name(1)}. PRESS Q BY AN ASTEROID TO TOW IT"
+                elif ev[1] == "lasso" and len(ev) > 3:
+                    text = f"UPGRADED: {Haul.level_name(ev[3])}. IT TOWS ANY ASTEROID" \
+                        if ev[3] >= Haul.max_level() else f"UPGRADED: {Haul.level_name(ev[3])}"
                 elif ev[1] == "ring":
                     text = "BOUGHT: COLLECTOR RING. HOLD T TO PLACE IT"
                 elif ev[1].startswith("sentry_"):

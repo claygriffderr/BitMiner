@@ -242,12 +242,13 @@ def run() -> int:
     # The game plays the same at any frame rate: towing and fire rates (pacing guide, sprint A).
     frame_rate_check()
 
-    # Sprint 12 (pacing guide, sprint B): the wave timer shrinks, wave 30 is the massive one and
-    # leaves in parts, and a tank that knows where you are fires its volley.
+    # Sprint 12 (pacing guide, sprint B): wave 30 is the massive one and leaves in parts, and a tank
+    # that knows where you are fires its volley. Sprint 13: the next wave waits for the one out now
+    # to thin out to its share.
     from .combat.specs import AI, FLEET
     game = Campaign(Quiet(), Quiet(), settings.Tuning())
     fleet = game.fleet
-    assert fleet.gap_after(1) > fleet.gap_after(25) == FLEET["gap_min"], "the wave timer doesn't shrink"
+    assert 0 < fleet.next_at() < 1 and fleet.wait("gap_min") == FLEET["gap_min"], "the wave rule is missing"
     assert sum(fleet.counts(30).values()) == sum(FLEET["massive"]["ships"].values()), "wave 30 isn't massive"
     assert len(fleet.compose(30)[1]) == FLEET["massive"]["groups"]
     assert fleet.counts(FLEET["unlock"]["tank"])["tank"] == 1, "no tank in the first siege"
@@ -261,6 +262,18 @@ def run() -> int:
         game.step(1 / 60, Controls(aim=0.0), False, None)
         volley = max(volley, sum(1 for m in st.missiles if m.owner == "enemy"))
     assert volley == AI["tank"]["volley"], f"the tank fired {volley} missiles, not a volley"
+    limit = AI["tank"]["volley_every"] + game.battle.missile_fuse() + 1e-6
+    assert all(m.life <= limit for m in st.missiles if m.owner == "enemy"), "a tank missile has no fuse"
+    fleet.call_now()
+    game.step(1 / 60, Controls(aim=0.0), False, None)
+    held = fleet.number
+    for _ in range(60):
+        game.step(1 / 60, Controls(aim=0.0), False, None)
+    assert fleet.number == held and fleet.gate == "wave", "the next wave didn't wait for the last one"
+
+    # Sprint 13: two lassos (the small one tows all but the biggest rocks) and a cheaper ring.
+    from .combat.haul import Haul
+    assert Haul.max_level() == 2 and Haul.level_for(64) == 1 and Haul.level_for(96) == 2
 
     # Upgrades have as many levels as their price list is long, and the station shows them.
     from .combat.specs import SHOP

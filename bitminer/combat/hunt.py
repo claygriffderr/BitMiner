@@ -6,7 +6,9 @@ where you were last seen, searches round it, and eventually gives up and flies h
 mothership. They also remember any of your drills, sentries or collector ring they come across, and
 raid those.
 
-The mothership launches its waves on a timer, each one built from a threat budget (`Fleet`).
+The mothership launches its waves (`Fleet`), each one built from a threat budget. The next wave
+leaves once the one out now is down to a small share of its strength (the NEXT WAVE AT slider), so
+they overlap a little but you never fight two whole waves at once.
 
 Numbers live in `data/combat.json` (the `hunt` and `fleet` blocks).
 """
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from ..field import wrap_delta
 from ..flight import angle_to, forward_vector
+from ..settings import DEFAULTS
 from .specs import FLEET, HUNT
 from .stage import Enemy, Structure, dist
 
@@ -189,10 +192,15 @@ def share_out(total: int, parts: int) -> list[int]:
 
 
 class Fleet:
-    """Launches the mothership's waves on a timer that shrinks as the game goes on, each one built
-    by spending that wave's threat budget the way its recipe says. Every `massive.every`th wave from
-    `massive.first` is a massive one, released in parts. Numbers: the `fleet` block of `combat.json`;
-    `tuning` (the WAVE GAP and WAVE SIZE sliders) scales the gaps and the sizes."""
+    """Launches the mothership's waves, each one built by spending that wave's threat budget the way
+    its recipe says. The first leaves `first` seconds in; after that the next one leaves once the
+    wave out now is down to `next_at` of its strength (its threat points still out, counting any
+    parts yet to leave the hangar; the NEXT WAVE AT slider), and never sooner than `gap_min` seconds
+    after the last launch. If the wave out now loses no ship for `stall` seconds (you left it
+    alone), the next one comes anyway. Every `massive.every`th wave from `massive.first` is a
+    massive one, released in parts; once it is down to `next_at` the fleet waits `cooloff` seconds
+    more. Numbers: the `fleet` block of `combat.json`; `tuning` (the WAVE GAP, WAVE SIZE and NEXT
+    WAVE AT sliders) scales the waits and the sizes and sets the share."""
 
     def __init__(self, battle: "Battle", mothership: Enemy, spec: dict | None = None, tuning=None):
         self.battle = battle
@@ -200,11 +208,16 @@ class Fleet:
         self.spec = spec or FLEET
         self.tuning = tuning
         self.launched = 0
-        self.timer = float(self.spec["first"])
+        self.timer = float(self.spec["first"])   # seconds before the next launch may leave, at the soonest
         self.name = ""
         self.last_size = 0
         self.held = False             # the next wave is due but `cap` enemies are still out
+        self.gate = "timer"           # what the next launch waits for: "timer", "wave" (the share) or "cap"
         self.parts: list[list] = []   # a wave still leaving: [seconds to go, wave, clusters, bearing]
+        self.current = 0.0            # threat points of the wave out now, when it launched
+        self.left = 0.0               # how many of those are still out (or still to leave the hangar)
+        self.quiet = 0.0              # seconds since the wave out now last lost a ship
+        self.cooling = False          # the wave out now is massive: once it is down to its share, cool off
         self._now = False
 
     @property
@@ -218,6 +231,17 @@ class Fleet:
 
     def _scale(self, key: str) -> float:
         return float(getattr(self.tuning, key, 1.0)) if self.tuning is not None else 1.0
+
+    def next_at(self) -> float:
+        """The share (0 to 1) of the wave out now that is still out when the next one leaves."""
+        pct = getattr(self.tuning, "next_wave_at", None) if self.tuning is not None else None
+        if pct is None:
+            pct = DEFAULTS["next_wave_at"]
+        return max(0.0, min(1.0, float(pct) / 100.0))
+
+    def wait(self, key: str) -> float:
+        """One of the fleet's waits (`gap_min`, `stall`, `cooloff`) in seconds, stretched by WAVE GAP."""
+        return float(self.spec[key]) * self._scale("wave_gap")
 
     def is_massive(self, n: int) -> bool:
         m = self.spec.get("massive")
@@ -262,15 +286,6 @@ class Fleet:
         else:
             points = float(b["base"]) + float(b["per_wave"]) * n + float(b["per_wave_sq"]) * n * n
         return points * self._scale("wave_size")
-
-    def gap_after(self, n: int) -> float:
-        """Seconds from wave n's launch to the next."""
-        spec = self.spec
-        if self.is_massive(n):
-            gap = float(spec["cooloff"])
-        else:
-            gap = max(float(spec["gap_min"]), float(spec["gap_start"]) - float(spec["gap_step"]) * (n - 1))
-        return gap * self._scale("wave_gap")
 
     def recipe(self, n: int) -> dict:
         recipes = self.spec["recipes"]
@@ -368,10 +383,29 @@ class Fleet:
         """Enemies still out."""
         return sum(1 for e in self.battle.stage.enemies if e.alive and e.dying < 0 and e.kind != "mothership")
 
+    def threat_of(self, kind: str) -> float:
+        return float(self.spec["threat"].get(kind, 1.0))
+
+    def threat_left(self) -> float:
+        """Threat points of the wave out now still out, counting any parts yet to leave the hangar."""
+        n = self.launched
+        pts = sum(self.threat_of(e.kind) for e in self.battle.stage.enemies
+                  if e.wave == n and e.alive and e.dying < 0 and e.kind != "mothership")
+        for part in self.parts:
+            if part[1] == n:
+                pts += sum(self.threat_of(kind) * count for bunch in part[2] for kind, count, _ in bunch)
+        return pts
+
+    @property
+    def strength(self) -> float:
+        """How much of the wave out now is still out, 0 to 1."""
+        return 0.0 if self.current <= 0 else max(0.0, min(1.0, self.left / self.current))
+
     @property
     def next_in(self) -> float | None:
-        """Seconds to the next launch, or None while it is held back by `cap`."""
-        return None if self.held else max(0.0, self.timer)
+        """Seconds to the next launch while only the clock holds it back, else None (the wave out now
+        is still above its share, or `cap` enemies are out)."""
+        return max(0.0, self.timer) if self.gate == "timer" else None
 
     def step(self, dt: float) -> None:
         if not self.mothership.alive or self.mothership.dying >= 0:
@@ -387,12 +421,26 @@ class Fleet:
             self._now = False
             self.launch()
             return
+        left = self.threat_left() if self.launched else 0.0
+        self.quiet = 0.0 if left < self.left - 1e-6 else self.quiet + dt
+        self.left = left
         self.timer -= dt
+        if self.launched and self.strength > self.next_at() + 1e-9 and self.quiet < self.wait("stall"):
+            self.gate = "wave"
+            self.held = False
+            return
+        if self.cooling:              # a massive wave is down to its share: the cool-off starts now
+            self.cooling = False
+            self.timer = max(self.timer, self.wait("cooloff"))
         if self.timer > 0:
+            self.gate = "timer"
+            self.held = False
             return
         self.held = self.out() >= int(self.spec.get("cap", 10 ** 6))
-        if not self.held:
-            self.launch()
+        if self.held:
+            self.gate = "cap"
+            return
+        self.launch()
 
     _parts = 1
 
@@ -407,8 +455,14 @@ class Fleet:
         self.launched = n
         self.name = name
         self.held = False
-        self.timer = self.gap_after(n)
+        self.gate = "wave"
+        self.timer = self.wait("gap_min")
+        self.cooling = self.is_massive(n)
         self.last_size = sum(count for part in parts for bunch in part for _, count, _ in bunch)
+        self.current = sum(self.threat_of(kind) * count for part in parts for bunch in part
+                           for kind, count, _ in bunch)
+        self.left = self.current
+        self.quiet = 0.0
         st.events.append(("wave", n, name, self.last_size))
         self._release(n, parts[0], 0.0)
         for i, bunches in enumerate(parts[1:], 1):

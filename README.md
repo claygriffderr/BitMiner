@@ -23,17 +23,20 @@ Early development, built in short sprints with a playable or reviewable demo at 
 10. Lasso and collector ring
 11. Pacing foundations: frame-rate fixes and the balance simulator (pacing guide sprint A)
 12. Waves: timer launches, threat budgets, tanks and massive waves (pacing guide sprint B)
-13. Economy (pacing guide sprint C)
-14. Sentry handling (pacing guide sprint D)
-15. The full loop: the mothership fights back, lives, winning and losing
-16. Adaptive AI
-17. Polish and share
+13. Playtest fixes: waves wait for the last one, tank missile fuse, two lassos, cheaper ring,
+    display scaling
+14. Economy (pacing guide sprint C)
+15. Sentry handling (pacing guide sprint D)
+16. The full loop: the mothership fights back, lives, winning and losing
+17. Adaptive AI
+18. Polish and share
 
 ## Play it
 
-Windows: download `BitMiner-PacingWaves-windows.zip` from the
-[pacing-waves release](https://github.com/claygriffderr/BitMiner/releases/tag/pacing-waves), unzip it
+Windows: download `BitMiner-PlaytestFixes-windows.zip` from the
+[playtest-fixes release](https://github.com/claygriffderr/BitMiner/releases/tag/playtest-fixes), unzip it
 and run `BitMiner.exe`. Each push to a sprint branch rebuilds it. (Earlier sprints stay on the
+[pacing-waves](https://github.com/claygriffderr/BitMiner/releases/tag/pacing-waves),
 [pacing-foundations](https://github.com/claygriffderr/BitMiner/releases/tag/pacing-foundations),
 [lasso-and-ring](https://github.com/claygriffderr/BitMiner/releases/tag/lasso-and-ring),
 [upgrades-and-defenses](https://github.com/claygriffderr/BitMiner/releases/tag/upgrades-and-defenses),
@@ -69,7 +72,7 @@ goes back to it.
   for a pile, keep flying for a line); they go off when an enemy flies over one and never hurt you
   or your base. R sets down a sentry you carry (auto, sniper or missile, 3 tiers each): it turns
   and fires at enemies in range, and enemies can destroy it. Q grabs the nearest asteroid with
-  the lasso (3 levels: small, medium, then large rocks) and tows it on a beam of fixed length; Q
+  the lasso (small, which tows every rock but the biggest, then large, which tows any) and tows it on a beam of fixed length; Q
   again lets go, and the rock keeps its speed, so a fast throw hurts what it hits. Hold T to see
   where the collector ring would go and let go of T to place it round you: it holds up to 4
   asteroids you tow in, sells their drills' ore by itself whenever a drill fills, and R inside it
@@ -77,12 +80,14 @@ goes back to it.
   on the spot, more for the dangerous ones, and = adds 1,000 test credits so every item can be
   tried. The laser charges for 2 seconds while you hold fire. Enemies only know where you
   are while one of them can see you: then they all do, and when they lose you they search where you
-  were last seen, then go home. They raid drills they come across. Waves launch on a timer that
-  shrinks from 120 to 45 seconds whether or not you beat the last one (the HUD counts down), each
-  built from a threat budget that grows with the wave number; tanks with escorts join at wave 12,
-  and wave 30 and every 10th after it is a massive wave of 200 ships that leaves in five groups (M
-  skips the wave count to just before it, for testing). The WAVE GAP and WAVE SIZE sliders scale
-  both. Dim arrows at the screen edge point at home base and each drill,
+  were last seen, then go home. They raid drills they come across. The first wave launches a
+  minute in; each next one waits until the wave out now is down to 10% of its strength (the HUD
+  shows "64% LEFT  NEXT AT 10%"; the NEXT WAVE AT slider changes the share), each built from a
+  threat budget that grows with the wave number; tanks with escorts join at wave 12, and their
+  missiles blow up half a second after the tank's next salvo (the MISSILE FUSE slider). Wave 30
+  and every 10th after it is a massive wave of 200 ships that leaves in five groups, with a minute's
+  cool-off once it is beaten (M skips the wave count to just before it, for testing). The WAVE GAP
+  and WAVE SIZE sliders scale the waits and the sizes. Dim arrows at the screen edge point at home base and each drill,
   with the drill's gold bar and health beside it.
 - Combat sandbox: wave after wave of infantry squads, guards and rapid assault ships in the asteroid
   field. WASD flies, the mouse aims, click fires, 1 to 4 (or the mouse wheel, Q and E) picks the

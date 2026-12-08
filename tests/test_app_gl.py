@@ -272,15 +272,26 @@ def test_the_hud_counts_down_to_waves_and_warns_of_the_massive_one(make_window):
     assert game.fleet.number == 26 and "MASSIVE" in view.hud.alert.text
     send(win, "on_key_press", arcade.key.N, 0)
     frames(win, 2)
-    assert view.hud.wave.text == "WAVE 27" and view.hud.next_wave.text == "NEXT 0:45"
+    assert view.hud.wave.text == "WAVE 27" and view.hud.next_wave.text == "100% LEFT  NEXT AT 10%"
     assert view.hud.massive.text == "MASSIVE WAVE IN 3"
     assert "SHIPS" in view.hud.alert.text
+    for e in game.stage.enemies:                           # beaten: the shortest gap counts down
+        if e.wave == 27:
+            e.alive = False
+    frames(win, 2)
+    assert view.hud.next_wave.text.startswith("NEXT 0:")
     game.fleet.launched = 29
     send(win, "on_key_press", arcade.key.N, 0)
     frames(win, 2)
     assert view.hud.wave.text == "WAVE 30" and view.hud.massive.text.startswith("MASSIVE WAVE: 4 MORE GROUPS")
-    assert view.hud.next_wave.text == "NEXT 2:30"          # the cool-off
-    assert [row.spec.key for row in win.panel.rows][-2:] == ["wave_gap", "wave_size"]
+    assert view.hud.next_wave.text == "100% LEFT  NEXT AT 10%"
+    for e in game.stage.enemies:
+        if e.wave == 30:
+            e.alive = False
+    game.fleet.parts.clear()
+    frames(win, 2)
+    assert view.hud.next_wave.text == "NEXT 1:00"          # the cool-off
+    assert [row.spec.key for row in win.panel.rows][-4:] == ["wave_gap", "wave_size", "next_wave_at", "missile_fuse"]
     assert win.panel.bottom >= 12                          # the panel still clears the help line
     view.shutdown()
 

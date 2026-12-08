@@ -162,6 +162,7 @@ class Missile:
     struck: object = None        # the hull it hit, which takes the full damage
     source: str = "missile"      # what fired it, for the play log: missile, or sentry_missile
     style: str = ""              # "sentry": a sentry's darker missile
+    by: int = 0                  # the uid of the enemy that fired it (0: none)
 
 
 @dataclass
@@ -627,18 +628,29 @@ class Stage:
                                pad=2.0 if kind == "infantry" else 0.5))
         self.anims.append(Anim("flare", ("danger",), 2, 24, x, y))
 
-    def tank_missiles(self, tank: Enemy, target: object = "player") -> None:
-        """One homing missile from each of a tank's pods, at you or at one of your structures."""
+    def tank_missiles(self, tank: Enemy, target: object = "player", life: float = 9.0) -> None:
+        """One homing missile from each of a tank's pods, at you or at one of your structures. Each
+        blows up on its own after `life` seconds if it hasn't hit anything."""
         spec = ENEMY_WEAPONS["tank_missile"]
         for right, fwd in TANK_PODS:
             x, y = tank.point(right, fwd)
             h = tank.sprite_angle + (-25 if right < 0 else 25)
             self.missiles.append(Missile(
                 "enemy", x, y, h, spec["launch_speed"], spec["max_speed"], spec["accel"], spec["turn_rate"],
-                spec["damage"], 9.0, target=target, health=spec["health"], uid=self.uid()))
+                spec["damage"], life, target=target, health=spec["health"], uid=self.uid(), by=tank.uid))
             self.smoke.burst("smoke", x, y, math.radians(90 - h), 0.7, 6, (8, 26), (0.4, 0.8))
             self.anims.append(Anim("flare", ("danger",), 2, 20, x, y))
         tank.pods_loaded = False
+
+    def fuse_missiles(self, by: Enemy, fuse: float) -> int:
+        """Every missile `by` has in the air blows up on its own within `fuse` seconds, hit or miss
+        (a tank's older missiles, when it fires its next salvo). Returns how many were set."""
+        n = 0
+        for m in self.missiles:
+            if m.by == by.uid and m.health > 0:
+                m.life = min(m.life, max(0.0, fuse))
+                n += 1
+        return n
 
     def ram_hit(self, g: Enemy, x: float, y: float, fx: float, fy: float) -> None:
         """A guard's scoop slams into you at (x, y), travelling along (fx, fy)."""

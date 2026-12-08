@@ -130,6 +130,16 @@ class Haul:
         return 0 if level <= 0 else int(sizes[min(level, len(sizes)) - 1])
 
     @staticmethod
+    def max_level() -> int:
+        return len(lasso_spec()["max_size"])
+
+    @staticmethod
+    def level_name(level: int) -> str:
+        """What the station calls a lasso level: "SMALL LASSO", "LARGE LASSO" (or "LASSO LEVEL 2")."""
+        names = lasso_spec().get("names", [])
+        return f"{names[level - 1]} LASSO" if 1 <= level <= len(names) else f"LASSO LEVEL {level}"
+
+    @staticmethod
     def level_for(size: int) -> int | None:
         """The lowest lasso level that tows an asteroid this big, or None if none does."""
         for lv, most in enumerate(lasso_spec()["max_size"], start=1):
@@ -194,7 +204,8 @@ class Haul:
         i, ok = t
         f = st.field
         if not ok:
-            st.events.append(("lasso", "heavy", self.level_for(int(f.size[i])) or 3, int(f.size[i])))
+            st.events.append(("lasso", "heavy", self.level_for(int(f.size[i])) or len(lasso_spec()["max_size"]),
+                              int(f.size[i])))
             return
         self.rock = i
         f.held.add(i)

@@ -85,6 +85,7 @@ class Campaign:
         st.regen = True
         st.can_die = True
         self.battle = Battle(st, seed=self.world.field.seed)
+        self.battle.tuning = tuning
         # Home base (the space station), near where you start, and the mothership far across the map.
         self.base = Structure("base", *lay.base, radius=float(DRILLS["base_radius"]), health=1.0,
                               max_health=1.0, uid=st.uid(), immune=True)

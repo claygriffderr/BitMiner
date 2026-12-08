@@ -14,6 +14,7 @@ import random
 
 from ..field import wrap_delta
 from ..flight import angle_to, forward_vector, right_vector, wrap_angle
+from ..settings import DEFAULTS
 from . import shapes
 from .hunt import Task
 from .specs import AI, ENEMIES, ENEMY_WEAPONS, WAVES
@@ -698,9 +699,14 @@ class TankBrain(Brain):
             self.volley_in = 0.5
             return
         self.volley_in = float(cfg["volley_every"])
+        # The last salvo's missiles blow up within the fuse, hit or miss; none outlives a salvo gap
+        # plus the fuse (in case this tank never fires again).
+        fuse = self.battle.missile_fuse()
+        st.fuse_missiles(e, fuse)
+        life = float(cfg["volley_every"]) + fuse
         pairs = max(1, int(cfg["volley"]) // len(TANK_PODS))
         for i in range(pairs):
-            st.later(i * float(cfg["volley_gap"]), lambda: e.targetable and st.tank_missiles(e, target))
+            st.later(i * float(cfg["volley_gap"]), lambda: e.targetable and st.tank_missiles(e, target, life))
         st.later(float(cfg["reload_show"]), lambda: setattr(e, "pods_loaded", True))
         st.events.append(("enemy_fire", "tank"))
 
@@ -865,10 +871,16 @@ class Battle:
         self.squads: list[Squad] = []
         self._flying: list[Enemy] = []
         self.hunt = None            # a Hunt when enemies must find you; None and they always know
+        self.tuning = None          # the tuning sliders (MISSILE FUSE), when a game gives them
 
     def clear(self) -> None:
         self.squads = []
         self._flying = []
+
+    def missile_fuse(self) -> float:
+        """Seconds after a tank's next salvo that its older missiles blow up (the MISSILE FUSE slider)."""
+        v = getattr(self.tuning, "missile_fuse", None) if self.tuning is not None else None
+        return max(0.0, float(DEFAULTS["missile_fuse"] if v is None else v))
 
     @property
     def knows(self) -> bool:

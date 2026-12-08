@@ -419,9 +419,11 @@ class Renderer:
         self.ui_cam.use()
         draw_ui()
 
-        # 4. Into the window.
+        # 4. Into the window, in its real pixels. (Arcade scales a viewport set on the window by the
+        # display's pixel ratio, which at 125% scaling would make 1600 pixels into 2000 and shift
+        # and stretch the picture, so this one goes straight to GL.)
         ctx.screen.use()
-        ctx.viewport = (0, 0, *self.fb)
+        gl.glViewport(0, 0, *self.fb)
         ctx.screen.clear(color=(0, 0, 0, 255))
         self.present.draw(self.comp_tex, self.origin, k, view.crt, self.fb)
 

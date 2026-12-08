@@ -53,14 +53,16 @@ ABOUT = {
     "sentry_auto": "PLACE IT WITH R. FIRES QUICK PELLETS. ENEMIES CAN DESTROY IT.",
     "sentry_sniper": "PLACE IT WITH R. LONG-RANGE ROUNDS THAT GO THROUGH {pierce} ENEMIES.",
     "sentry_missile": "PLACE IT WITH R. FIRES SALVOS OF {salvo} HOMING MISSILES.",
-    "lasso": ["PRESS Q TO TOW A ROCK BEHIND YOU.", "LET GO AND IT FLIES ON. FAST ROCKS HURT ENEMIES."],
+    "lasso": ["PRESS Q TO TOW A ROCK BEHIND YOU.", "LET GO AND IT FLIES ON. FAST ROCKS HURT ENEMIES.",
+              "THE SMALL LASSO TOWS ALL BUT THE BIGGEST ROCKS. THE LARGE ONE TOWS ANY."],
     "ring": ["HOLD T TO SEE WHERE IT GOES, LET GO TO PLACE IT. TOW UP TO {slots} ROCKS INSIDE AND THEIR DRILLS "
              "SELL ON THEIR OWN.", "R INSIDE IT MOUNTS A SENTRY. ENEMIES RAID IT."],
     "ring_repair": ["PATCHES UP {share} OF YOUR RING'S HEALTH."],
 }
 BLOCKED = {"OWNED": "OWNED", "SOON": "COMING NEXT SPRINT", "MAX": "YOU HAVE THE MOST"}
-LEVEL_WORDS = {"shield": ("WEAK", "STRONG", "TOUGHEST"), "lasso": ("SMALL", "MEDIUM", "LARGE")}
-LASSO_ROCKS = (24, 48, 96)       # the asteroid shown on each lasso level's card
+LEVEL_WORDS = {"shield": ("WEAK", "STRONG", "TOUGHEST"),
+               "lasso": tuple(SHOP["upgrades"]["lasso"].get("names", ("SMALL", "MEDIUM", "LARGE")))}
+LASSO_ROCKS = tuple(int(d) for d in SHOP["upgrades"]["lasso"]["max_size"])   # each level's card shows the biggest rock it tows
 
 
 def page_content(game, page: str, selected: int) -> tuple[list[ST.Row], ST.Detail]:

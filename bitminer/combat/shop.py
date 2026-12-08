@@ -5,8 +5,8 @@ these offers, and tests buy things directly.
 - Items: drills, the sniper and laser (once each), missiles six at a time, health, mines one at a
   time, and sentries (each kind in tiers 1 to 3, the tier picked on the station screen).
 - Upgrades: shield, armor and boost on the Ship page, the auto cannon and the sniper (once you own
-  it) on the Weapons page, and the lasso on the Tools page, each 3 levels bought in order (see
-  `gear.py`).
+  it) on the Weapons page, and the lasso on the Tools page, each with levels bought in order (3
+  each, but 2 for the lasso: small, then large; see `gear.py`).
 - The collector ring (Tools page): one at a time. Once yours is placed and hurt, its row repairs it.
 
 Prices and limits come from `data/shop.json`.

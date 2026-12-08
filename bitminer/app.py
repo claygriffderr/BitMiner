@@ -23,6 +23,13 @@ from .graphics.renderer import VIEW, Renderer
 from .graphics.textures import GameTextures
 from .ui.panel import TuningPanel
 
+# Real pixels. The picture is drawn at a whole multiple of 640x360 and placed in window pixels, but
+# Arcade switches pyglet to "stretch" mode, where Windows display scaling (125% or 150% on most
+# laptops) makes the window's coordinates smaller than its pixels: the picture came out shifted,
+# cut off at the top left and smeared at the right and top edges. In "real" mode a window of
+# 1280x720 is 1280x720 pixels whatever the scaling, and the mouse and the picture agree.
+pyglet.options.dpi_scaling = "real"
+
 TITLE = "BitMiner"
 SAVE_DELAY = 0.5          # Seconds after the last slider change before saving.
 
