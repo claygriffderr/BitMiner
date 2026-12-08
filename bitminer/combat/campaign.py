@@ -33,13 +33,14 @@ from .arsenal import Arsenal, hold_still
 from .hunt import Fleet, Hunt
 from .shop import Shop
 from .defenses import Defenses
+from .economy import Economy
 from .gear import Gear
 from .haul import Haul
+from .tree import Tree
 from .specs import DRILLS, ENEMIES, SANDBOX, SHOP, WEAPONS
 from .stage import Anim, Stage, Structure, dist
 
 PLAYER_WEAPONS = ("auto", "sniper", "missile", "laser", "ram")     # hits that give away where you are
-KILL_CREDITS = SHOP.get("kill_credits", {})     # what each enemy pays when you destroy it
 DRILL_LIFT = 5.0        # a drill's centre sits this far out from the edge of its asteroid's picture (its legs on the rock)
 
 
@@ -101,7 +102,8 @@ class Campaign:
         st.set_missiles(int(start.get("missiles", 0)))
         if "missile" not in self.arsenal.owned and start.get("missiles", 0):
             self.arsenal.own("missile")
-        self.gear = Gear(st)          # no shield, starting armor: upgrades come from the station
+        self.tree = Tree(price_scale=lambda: self.tuning.tree_prices)    # the upgrade tree, bought at the station
+        self.gear = Gear(st, self.tree)   # no shield, starting armor: upgrades come from the tree
         self.defenses = Defenses(self)
         self.haul = Haul(self)
         st.haul = self.haul           # so the stage drawer can show the beam, the ring and loose drills
@@ -110,6 +112,7 @@ class Campaign:
         self.drills: list[Structure] = []
         self.rocks: dict[int, RockOre] = {}
         self.shop = Shop(self)
+        self.economy = Economy(self)      # kill pay, chains and the rampage
         self.station_open = False
         self.pending: list[tuple] = []     # events from between steps (keys, the shop), for the next step
         self.respawn_in = 0.0
@@ -223,7 +226,7 @@ class Campaign:
         st = self.stage
         f = st.field
         ship = st.ship
-        rate = float(DRILLS["dig_rate"])
+        rate = float(DRILLS["dig_rate"]) * (1.0 + self.tree.bonus("dig"))
         cargo_max = float(DRILLS["cargo"])
         for d in list(self.drills):
             if not d.alive:
@@ -259,7 +262,28 @@ class Campaign:
             credits = int(round(self.cargo * float(DRILLS["credit_per_ore"])))
             st.events.append(("unload", self.cargo, credits))
             self.credits += credits
+            self.economy.earned["mining"] += credits
             self.cargo = 0.0
+
+    def _move_drill(self, d: Structure, j: int) -> bool:
+        """Move a drill onto asteroid `j` (in the collector ring), on a free side. False if no side is free."""
+        st = self.stage
+        f = st.field
+        sides = [(k * 30.0) % 360 - 180 for k in range(12)]
+        free = [a for a in sides if not self._crowded(j, a)]
+        if not free:
+            return False
+        side = free[0]
+        if j not in self.rocks:
+            total = float(DRILLS["ore_per_area"]) * float(f.size[j]) ** 2
+            self.rocks[j] = RockOre(total, total, bool(f.ore[j]))
+        d.rock = j
+        d.side = side
+        d.lift = rim_distance(int(f.size[j]), int(f.variant[j]), bool(f.ore[j]), side) + DRILL_LIFT
+        f.sites.setdefault(j, []).append(side)
+        self._stick(d)
+        st.events.append(("drill_moved", d.uid, j))
+        return True
 
     def _crumble(self, i: int, drills: list[Structure]) -> None:
         """A worked-out asteroid breaks up. Its drills pop off and float free, to be picked up again."""
@@ -273,7 +297,10 @@ class Campaign:
         n = int(f.size[i]) // 4
         st.smoke.burst("dust", x, y, 0.0, math.pi, n, (6, 26), (0.6, 1.4))
         rock_v = (float(f.vx[i]), float(f.vy[i]))
+        fresh = self.haul.fresh_rock(i)
         for d in drills:
+            if fresh is not None and self._move_drill(d, fresh):
+                continue                 # the collector ring moves it to another of its asteroids
             d.alive = False
             self.drills.remove(d)
             self.haul.float_free(d, rock_v)
@@ -290,10 +317,11 @@ class Campaign:
         return not st.ship_down and dist(ship.x, ship.y, self.base.x, self.base.y) <= SHOP["station"]["reach"]
 
     def open_station(self) -> bool:
-        """Press E at the station: its screen opens (the game keeps running)."""
+        """Press E at the station: the upgrade tree opens and the game pauses until you close it."""
         if self.station_open or not self.near_station():
             return False
         self.station_open = True
+        self.stage.ship.vx = self.stage.ship.vy = 0.0      # docked: you leave from a standstill
         self.note(("station", "open"))
         return True
 
@@ -337,20 +365,16 @@ class Campaign:
         if dt == 0:
             return st.events
         st.events, self.pending = self.pending, []
+        if self.station_open and (st.ship_down or not self.near_station()):
+            self.close_station()
+        if self.station_open:
+            return st.events            # the upgrade tree is open: the game waits
         self.time += dt
         world = self.world
         field = world.field
         n = max(1, math.ceil(dt / PHYSICS_STEP - 1e-9))
         h = dt / n
         self.impacts = []
-        if self.station_open:
-            # Docked: the ship comes to rest by the station and the station screen has the keys.
-            keep = math.exp(-float(SHOP["station"]["brake"]) * dt)
-            st.ship.vx *= keep
-            st.ship.vy *= keep
-            controls = Controls()
-            trigger = False
-            set_drill = place_sentry = lay_mines = boost = lasso = ring_key = False
         controls = hold_still(self.arsenal, controls, dt)
         moving = controls.forward or controls.back or controls.left or controls.right
         self.gear.step_boost(dt, boost and moving and not st.ship_down)
@@ -385,13 +409,10 @@ class Campaign:
 
         if any(ev[0] == "hit" and ev[1] in PLAYER_WEAPONS for ev in st.events):
             self.hunt.reveal()          # you hit one: now they all know where you are
-        for ev in [ev for ev in st.events if ev[0] == "kill"]:
-            self.kills += 1
-            pay = int(KILL_CREDITS.get(ev[1], 0))
-            if pay:
-                self.credits += pay     # paid the moment it goes down
-                st.events.append(("bounty", ev[1], pay, ev[4], ev[5]))
+        self.kills += sum(1 for ev in st.events if ev[0] == "kill")
+        self.economy.step(dt, st.events)     # every kill pays the moment it goes down
         if st.ship_down and not self._down:
+            self.economy.stop()
             self.downs += 1
             self.respawn_in = float(SANDBOX["respawn"])
             self.cargo = 0.0            # what you were carrying is lost with the ship
@@ -421,7 +442,8 @@ class Campaign:
         return {"cargo": round(self.cargo, 1), "credits": self.credits, "drills": len(self.drills),
                 "drills_carried": self.drills_carried, "weapons": list(self.arsenal.owned),
                 "missiles": self.stage.missiles_total, "known": self.hunt.known, "out": self.enemies_out(),
-                "upgrades": dict(self.gear.levels), "mines": self.defenses.mines_carried,
+                "upgrades": dict(self.gear.levels), "chain": self.economy.chain,
+                "rampage": round(self.economy.rampage, 1), "earned": dict(self.economy.earned), "mines": self.defenses.mines_carried,
                 "mines_out": len(self.stage.mines), "sentries": [(s.gun, s.tier) for s in self.defenses.sentries],
                 "boost": round(self.gear.boost, 2), **self.haul.log()}
 
@@ -504,16 +526,19 @@ class Autopilot:
             facing = abs(wrap_angle(aim - ship.angle)) < 12
             return controls, facing and d < 320, (e.x, e.y), False
         # The station: look round at the start, and come back to buy what it can afford.
-        price = Shop.item("drill")["price"]
+        shop = game.shop
+        price = shop.offer("drill").price or 0
         wants = []
-        if game.drills_carried == 0 and game.shop.can_buy("drill"):
+        if game.drills_carried == 0 and shop.can_buy("drill"):
             wants.append("drill")
-        if game.shop.can_buy("sniper") and game.credits >= price + Shop.item("sniper")["price"]:
+        if game.tree.level("sniper") == 0 and game.credits >= price + (shop.node_price("sniper") or 0):
             wants.append("sniper")
         if "sniper" in game.arsenal.owned:
-            for key in ("shield", "mine", "sentry_auto", "boost"):
-                o = game.shop.offer(key)
-                if not o.blocked and o.price is not None and game.credits >= o.price + price:
+            for key in ("shield", "mine", "sentry", "sentry_auto", "boost"):
+                p = shop.node_price(key) if key in game.tree.owned else (None if shop.offer(key).blocked else shop.offer(key).price)
+                if key in ("shield", "sentry", "boost") and game.tree.level(key) >= 1:
+                    continue
+                if p is not None and game.credits >= p + price:
                     wants.append(key)
                     break
         if game.station_open:

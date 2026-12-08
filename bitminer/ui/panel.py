@@ -21,9 +21,10 @@ from .text import TextLayer
 PANEL_X = 6
 PANEL_W = 152
 HEADER_H = 19
-FOOTER_H = 34
+FOOTER_H = 44
 ROOM = 354 - 13 - HEADER_H - FOOTER_H     # game pixels for the sliders: from under the top bar to above the help line
-ROW_H = max(15, min(20, ROOM // max(1, len(SLIDERS))))    # 18 sliders get 16 each
+ROW_H = max(13, min(20, ROOM // max(1, len(SLIDERS))))    # 21 sliders get 13 each
+LABEL_DROP = 8 if ROW_H >= 15 else 7     # the label sits this far under its row's top
 TRACK_DROP = min(16, ROW_H - 1)          # the track sits this far under its row's top
 TRACK_X = PANEL_X + 8
 TRACK_W = PANEL_W - 16
@@ -95,8 +96,8 @@ class Row:
         add(self.shine)
         self.knob = arcade.Sprite(panel.knob_idle)
         add(self.knob)
-        self.name = panel.text.label(spec.label, TRACK_X, top - 8, "hud_dim")
-        self.value = panel.text.label("", TRACK_X + TRACK_W, top - 8, "hud_text", "right")
+        self.name = panel.text.label(spec.label, TRACK_X, top - LABEL_DROP, "hud_dim")
+        self.value = panel.text.label("", TRACK_X + TRACK_W, top - LABEL_DROP, "hud_text", "right")
         self._state = None
 
     def contains(self, x: float, y: float) -> bool:
@@ -149,9 +150,10 @@ class TuningPanel:
         foot = self.bottom
         self.sprites.append(solid(PANEL_X + 5, foot + FOOTER_H - 2, PANEL_W - 10, 1, "console_edge"))
         half = (TRACK_W - 4) // 2
-        self.reset = Button(self, TRACK_X, foot + 15, half, 13, "RESET")
-        self.crt = Button(self, TRACK_X + half + 4, foot + 15, half, 13, "CRT")
-        self.status = self.text.label("AUTO-SAVE ON", TRACK_X, foot + 5, "hud_dim")
+        self.reset = Button(self, TRACK_X, foot + 25, half, 13, "RESET")
+        self.crt = Button(self, TRACK_X + half + 4, foot + 25, half, 13, "CRT")
+        self.status = self.text.label("AUTO-SAVE ON", TRACK_X, foot + 15, "hud_dim")
+        self.income = self.text.label("", TRACK_X, foot + 5, "hud_dim")     # Secure the Base: kills vs mining
         self.hover = None
         self.dragging: Row | None = None
         self._status_time = 0.0
@@ -161,6 +163,12 @@ class TuningPanel:
 
     def contains(self, x: float, y: float) -> bool:
         return self.open and PANEL_X <= x < PANEL_X + PANEL_W and self.bottom <= y < self.top
+
+    def set_income(self, text: str) -> None:
+        """The income readout along the bottom (empty outside Secure the Base)."""
+        if text != getattr(self, "_income", None):
+            self._income = text
+            self.income.set(text)
 
     def flash(self, message: str) -> None:
         self.status.set(message, color="ion_white")

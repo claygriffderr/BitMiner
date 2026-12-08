@@ -88,6 +88,7 @@ class SandboxView(arcade.View):
 
     def on_hide_view(self):
         self.down.clear()
+        self.window.panel.set_income("")
         self.trigger = False
         if self.log is not None:
             self.log.flush()

@@ -1,6 +1,6 @@
 """Build the Windows (or local) app folder and zip it: `python packaging/build.py`.
 
-Makes dist/BitMiner/ (BitMiner.exe plus its libraries) and dist/BitMiner-PlaytestFixes-<platform>.zip.
+Makes dist/BitMiner/ (BitMiner.exe plus its libraries) and dist/BitMiner-UpgradeTree-<platform>.zip.
 Needs PyInstaller: `pip install pyinstaller`.
 """
 
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 NAME = "BitMiner"
-ZIP_NAME = "BitMiner-PlaytestFixes-{platform}.zip"
+ZIP_NAME = "BitMiner-UpgradeTree-{platform}.zip"
 
 
 def make_icon(path: Path) -> None:

@@ -35,3 +35,7 @@ PLAYDATA: dict = _COMBAT["playdata"]
 
 SHOP_FILE = DATA_FILE.parent / "shop.json"
 SHOP: dict = json.loads(SHOP_FILE.read_text(encoding="utf-8"))
+
+TREE_FILE = DATA_FILE.parent / "tree.json"
+TREE: dict = json.loads(TREE_FILE.read_text(encoding="utf-8"))
+THREAT: dict[str, float] = _COMBAT["fleet"]["threat"]

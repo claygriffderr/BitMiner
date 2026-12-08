@@ -291,7 +291,7 @@ def test_the_hud_counts_down_to_waves_and_warns_of_the_massive_one(make_window):
     game.fleet.parts.clear()
     frames(win, 2)
     assert view.hud.next_wave.text == "NEXT 1:00"          # the cool-off
-    assert [row.spec.key for row in win.panel.rows][-4:] == ["wave_gap", "wave_size", "next_wave_at", "missile_fuse"]
+    assert [row.spec.key for row in win.panel.rows][-7:] == ["wave_gap", "wave_size", "next_wave_at", "missile_fuse", "tree_prices", "kill_pay", "chain_cap"]
     assert win.panel.bottom >= 12                          # the panel still clears the help line
     view.shutdown()
 
@@ -315,15 +315,30 @@ def test_e_at_the_station_opens_the_shop_and_enter_buys(make_window):
     send(win, "on_key_press", arcade.key.E, 0)
     frames(win, 2)
     assert game.station_open and view.station.visible and not view.hud.console.visible
-    # Weapons page, sniper row, Enter.
+    # The game waits while the tree is open.
+    t = game.time
+    frames(win, 3)
+    assert game.time == t
+    # Ship page, down from the boost branch to SNIPER 1, Enter.
     game.credits = 500
-    send(win, "on_key_press", arcade.key.KEY_2, 0)
+    send(win, "on_key_press", arcade.key.KEY_1, 0)
+    send(win, "on_key_press", arcade.key.W, 0)
+    send(win, "on_key_press", arcade.key.W, 0)
+    frames(win, 1)
+    assert view.station.picked()[0] == "boost"
     send(win, "on_key_press", arcade.key.S, 0)
     frames(win, 1)
-    assert view.station.item == "sniper"
+    assert view.station.picked() == ("sniper", 0, "main")
     send(win, "on_key_press", arcade.key.ENTER, 0)
     frames(win, 2)
-    assert "sniper" in game.arsenal.owned and game.credits == 300
+    assert "sniper" in game.arsenal.owned and game.credits == 100
+    assert view.station.glow is not None          # the light runs down to its bonus
+    # The mouse wheel scrolls the base page.
+    send(win, "on_key_press", arcade.key.KEY_2, 0)
+    frames(win, 1)
+    view.station.wheel(-3)
+    frames(win, 1)
+    assert view.station.scroll["base"] > 0
     # W and S pick rows, so they don't fly the ship while docked.
     assert not view.down
     send(win, "on_key_press", arcade.key.ESCAPE, 0)

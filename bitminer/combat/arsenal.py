@@ -43,6 +43,10 @@ class Arsenal:
 
     # ------------------------------------------------------------ choosing
 
+    def rate(self, weapon: str) -> float:
+        """Shots a second: weapons.json's, or what an upgrade made it."""
+        return float(self.stage.fire_rate.get(weapon, WEAPONS[weapon]["fire_rate"]))
+
     def own(self, weapon: str) -> None:
         """A weapon bought at the station: it goes in its slot, ready to pick."""
         if weapon in ORDER and weapon not in self.owned:
@@ -78,7 +82,7 @@ class Arsenal:
         if w == "auto":
             return 1.0
         if w == "sniper":
-            period = 1.0 / WEAPONS["sniper"]["fire_rate"]
+            period = 1.0 / self.rate("sniper")
             return 1.0 - min(1.0, max(0.0, self.cooldown) / period) if self.weapon == "sniper" else 1.0
         if w == "missile":
             salvo = int(WEAPONS["missile"]["salvo"])
@@ -141,7 +145,7 @@ class Arsenal:
                 self.charges -= 1
             self._fire_laser(burst=False)
             return
-        period = 1.0 / float(WEAPONS[self.weapon]["fire_rate"])
+        period = 1.0 / self.rate(self.weapon)
         fire = st.fire_auto if self.weapon == "auto" else st.fire_sniper
         while self.cooldown <= 0:
             fire(lead=min(dt, -self.cooldown))

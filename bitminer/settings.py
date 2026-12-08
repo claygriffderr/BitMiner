@@ -44,6 +44,9 @@ class Tuning:
     wave_size: float = _start("wave_size")        # Multiplies how many ships each wave has.
     next_wave_at: float = _start("next_wave_at")  # Percent of the wave out now left when the next one leaves.
     missile_fuse: float = _start("missile_fuse")  # Seconds after a tank's next salvo that its older missiles blow up.
+    tree_prices: float = _start("tree_prices")    # Multiplies every upgrade tree price.
+    kill_pay: float = _start("kill_pay")          # Multiplies what kills (and the rampage payout) pay.
+    chain_cap: float = _start("chain_cap")        # Kills in a row to reach the chain's top multiplier and a rampage.
 
     def clamped(self) -> "Tuning":
         values = {}
@@ -89,6 +92,8 @@ class SliderSpec:
             return f"{value:.0f}%"
         if self.key == "missile_fuse":
             return f"{value:.1f}S"
+        if self.key in ("tree_prices", "kill_pay"):
+            return f"X{value:.2f}"
         if self.step >= 1:
             return f"{value:.0f}"
         if self.step >= 0.1 - 1e-9:

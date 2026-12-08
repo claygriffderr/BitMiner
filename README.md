@@ -25,17 +25,21 @@ Early development, built in short sprints with a playable or reviewable demo at 
 12. Waves: timer launches, threat budgets, tanks and massive waves (pacing guide sprint B)
 13. Playtest fixes: waves wait for the last one, tank missile fuse, two lassos, cheaper ring,
     display scaling
-14. Economy (pacing guide sprint C)
-15. Sentry handling (pacing guide sprint D)
-16. The full loop: the mothership fights back, lives, winning and losing
-17. Adaptive AI
-18. Polish and share
+14. The upgrade tree: a full-screen tree that pauses the game, kill pay, kill chains and the
+    rampage (bullet hell plan sprint 1)
+15. Attack power moves: the auto cannon's Missile Storm, the hull's invulnerability, the shield's
+    supernova (bullet hell plan sprint 2)
+16. Defense power moves: the ring pulse and the laser sentry (bullet hell plan sprint 3)
+17. The full loop: the mothership fights back, lives, winning and losing
+18. Adaptive AI
+19. Polish and share
 
 ## Play it
 
-Windows: download `BitMiner-PlaytestFixes-windows.zip` from the
-[playtest-fixes release](https://github.com/claygriffderr/BitMiner/releases/tag/playtest-fixes), unzip it
+Windows: download `BitMiner-UpgradeTree-windows.zip` from the
+[upgrade-tree release](https://github.com/claygriffderr/BitMiner/releases/tag/upgrade-tree), unzip it
 and run `BitMiner.exe`. Each push to a sprint branch rebuilds it. (Earlier sprints stay on the
+[playtest-fixes](https://github.com/claygriffderr/BitMiner/releases/tag/playtest-fixes),
 [pacing-waves](https://github.com/claygriffderr/BitMiner/releases/tag/pacing-waves),
 [pacing-foundations](https://github.com/claygriffderr/BitMiner/releases/tag/pacing-foundations),
 [lasso-and-ring](https://github.com/claygriffderr/BitMiner/releases/tag/lasso-and-ring),
@@ -65,10 +69,17 @@ goes back to it.
   drill on an ore asteroid next to you (several can share one); a drill fills its gold bar and
   waits for you to fly past and load it, and you sell the ore at home base. Asteroids crack as they
   empty, then crumble away; their drills float free, and one you fly near flies in to your ship and
-  goes back in your hold. Press E at the station to open its
-  shop (the game keeps running): more drills, the sniper, missiles six at a time, the laser, hull
-  repairs, 3-level upgrades (shield, armor, boost, auto cannon and sniper), explosive mines and
-  sentries, the lasso and the collector ring. Shift boosts once you own it. Hold G to lay the mines you carry behind you (hold still
+  goes back in your hold. Press E at the station to open the upgrade
+  tree: it fills the screen and the game waits while it's open. The Ship page has the boost,
+  sniper, auto cannon, hull and shield branches; the Mining/Defense page has drills, mines, hull
+  patches and a new ring (buy any time), the mining branch (two lassos, then the collector ring)
+  and the sentry branch (each node unlocks a sentry kind and raises every sentry a level), then
+  the sentries themselves. Each branch is bought in order, and most main nodes bring a bonus,
+  hung underneath, that lights up when you buy it (sniper: more damage for all your ship's guns;
+  auto cannon: more credits a kill; hull: more of each hit blocked; shield: a quicker recharge;
+  mining: drills dig faster). The sniper branch ends in unlimited missiles and the laser; the other
+  branches' power moves show SOON. The arrows or WASD pick, the mouse wheel scrolls, Enter or a
+  click buys, 1 and 2 switch pages, E or Esc closes it. Shift boosts once you own it. Hold G to lay the mines you carry behind you (hold still
   for a pile, keep flying for a line); they go off when an enemy flies over one and never hurt you
   or your base. R sets down a sentry you carry (auto, sniper or missile, 3 tiers each): it turns
   and fires at enemies in range, and enemies can destroy it. Q grabs the nearest asteroid with
@@ -77,8 +88,12 @@ goes back to it.
   where the collector ring would go and let go of T to place it round you: it holds up to 4
   asteroids you tow in, sells their drills' ore by itself whenever a drill fills, and R inside it
   mounts sentries on its 4 mounts (they share the ring's health and break with it). Enemies can't fly into the ring. Every enemy you destroy pays credits
-  on the spot, more for the dangerous ones, and = adds 1,000 test credits so every item can be
-  tried. The laser charges for 2 seconds while you hold fire. Enemies only know where you
+  on the spot: its threat points times 6, more as the waves go on. Your own kills in quick
+  succession build a chain (it shows at the top of the screen and breaks after 2.5 seconds without
+  a kill) that pays up to double, and reaching the chain cap (50 kills) pays 1,000 credits and
+  starts a 10-second orange-red rampage: double speed, damage and shield recharge. The tuning panel
+  shows what kills and mining have earned you, and its TREE PRICES, KILL PAY and CHAIN CAP sliders
+  change the numbers. = adds 1,000 test credits so everything can be tried. The laser charges for 2 seconds while you hold fire. Enemies only know where you
   are while one of them can see you: then they all do, and when they lose you they search where you
   were last seen, then go home. They raid drills they come across. The first wave launches a
   minute in; each next one waits until the wave out now is down to 10% of its strength (the HUD
@@ -104,8 +119,8 @@ Starting values for the sliders live in `bitminer/data/tuning.json`, every weapo
 defense number in `bitminer/data/weapons.json`, and how enemies fight and when waves arrive in
 `bitminer/data/combat.json` (with drills, the mothership's waves and how enemies search in its `drills`,
 `fleet` and `hunt` blocks, mines and sentries in its `mines` and `sentries` blocks, and the lasso and collector
-ring in its `haul` block), the station shop's prices,
-the upgrade levels, your starting kit and what each kill pays in `bitminer/data/shop.json`,
+ring in its `haul` block), the upgrade tree's nodes and prices in `bitminer/data/tree.json`, the
+station's units, your starting kit, kill pay, chains and the rampage in `bitminer/data/shop.json`,
 and the big map in `bitminer/data/map.json`, so none of them are fixed in code. Each game or sandbox fight is also written
 to a `playdata` folder next to the settings file, for the adaptive AI to learn from later.
 

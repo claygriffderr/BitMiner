@@ -17,6 +17,10 @@
   a sentry you carry, Q to tow or let go of an asteroid, or T to place the ring.
 - In the world: a gold "+3" rises from each enemy you destroy, the credits it paid, and "+40 CR" from
   the ring's collector node each time a drill in it sells.
+- Top centre, under the alerts (sprint 14): the kill chain counter while a chain is going (its kills,
+  its multiplier and a bar that drains between kills). At the chain cap it turns orange-red and
+  counts the rampage down, "RAMPAGE" flashes up with the payout, and the screen's edges burn
+  orange-red until the rampage ends.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import math
 import arcade
 
 from art import hud
+from art import tree as T
 
 from ..combat.haul import Haul
 from ..combat.specs import DRILLS
@@ -40,7 +45,8 @@ HELP = [("WASD", " FLY  "), ("CLICK", " FIRE  "), ("1-4", " WEAPON  "), ("SHIFT"
 ALERT_COLOR = {"drill_set": "ore_hi", "unload": "ore_hi", "crumble": "ore", "lost": "alien_green_hi",
                "bought": "ion_hi", "notice": "hud_text", "sentry_set": "ion_hi", "ring_set": "ion_hi",
                "ring_caught": "ion_hi", "drill_back": "ion_hi", "lasso": "hud_text",
-               "ring_none": "hud_text"}   # the rest are warnings, in pink
+               "ring_none": "hud_text", "rampage": "rage_hi", "rampage_end": "hud_text",
+               "drill_moved": "ion_hi"}   # the rest are warnings, in pink
 MARK_ALPHA = 0.5          # your drills and base: constant, dim
 HIT_SHOW = 1.5            # seconds a drill's arrow stays pink after a hit
 EDGE = (10, VIEW_W - 10, 22, VIEW_H - 28)      # left, right, bottom, top: where edge arrows sit
@@ -48,10 +54,11 @@ MARKER_STEPS = 10         # a drill marker's gauges are drawn in this many steps
 POP_TIME = 1.1            # seconds a kill's "+3" stays up
 POP_RISE = 14             # game pixels it floats up in that time
 POP_MAX = 12              # at most this many at once (the oldest make way)
-BOUGHT = {"drill": "DRILL", "sniper": "SNIPER", "missiles": "MISSILES", "laser": "LASER", "repair": "HULL PATCHED",
-          "mine": "MINE", "shield": "SHIELD", "armor": "ARMOR", "boost": "BOOST", "auto": "AUTO CANNON",
-          "sentry_auto": "AUTO SENTRY", "sentry_sniper": "SNIPER SENTRY", "sentry_missile": "MISSILE SENTRY",
-          "lasso": "LASSO", "ring": "COLLECTOR RING", "ring_repair": "RING REPAIRED"}
+BOUGHT = {"drill": "DRILL", "repair": "HULL PATCHED", "mine": "MINE", "ring": "COLLECTOR RING",
+          "sentry_auto": "AUTO SENTRY", "sentry_sniper": "SNIPER SENTRY", "sentry_missile": "MISSILE SENTRY"}
+CHAIN_TOP = 44            # the chain counter sits this far under the top of the screen
+EDGE_FRAMES = 8           # pulse frames of the rampage's burning edges
+BANNER_TIME = 1.6         # seconds "RAMPAGE" stays up
 SENTRY_NAME = {"auto": "AUTO", "sniper": "SNIPER", "missile": "MISSILE"}
 NO_ROOM = {"ROCK": "NO ROOM FOR A SENTRY: TOO CLOSE TO AN ASTEROID",
            "CROWDED": "NO ROOM FOR A SENTRY: TOO CLOSE TO SOMETHING ELSE",
@@ -89,8 +96,27 @@ class CampaignHud(CombatHud):
         self.wave.set("")
         self.state = self.text.label("", 0, VIEW_H - 6 - 11, "alien_green_hi")
         # The massive wave warning, under the alert line.
-        self.massive = self.text.label("", VIEW_W // 2, VIEW_H - 44 - 11, "danger_pink_hi", "center",
+        self.massive = self.text.label("", VIEW_W // 2, VIEW_H - 64 - 11, "danger_pink_hi", "center",
                                        shadow="console_black")
+        # The kill chain, the rampage banner and its burning screen edges.
+        self.chain = arcade.Sprite(tex(T.chain_counter(0), "chain_0"))
+        self.chain.center_x = VIEW_W // 2
+        self.chain.center_y = VIEW_H - CHAIN_TOP - 8
+        self.chain.visible = False
+        self.sprites.append(self.chain)
+        self._chain_key = None
+        self.edges = arcade.SpriteList()
+        self.edge = arcade.Sprite(tex(T.rage_edges(VIEW_W, VIEW_H, 1.0, 0), "rage_edges_0"))
+        self.edge.center_x, self.edge.center_y = VIEW_W / 2, VIEW_H / 2
+        self.edge.visible = False
+        self.edges.append(self.edge)
+        self._edge_tex = {}
+        b = T.banner("RAMPAGE", "rage", 2)
+        self.banner = arcade.Sprite(tex(b, "rampage_banner"))
+        self.banner.center_x, self.banner.center_y = VIEW_W / 2, VIEW_H / 2 + 60
+        self.banner.visible = False
+        self.edges.append(self.banner)
+        self._banner_t = 99.0
         # Ore and credits, top right.
         self._sprite(hud.panel(122, 15), "top_right", VIEW_W - 6 - 122, VIEW_H - 6 - 15)
         y = VIEW_H - 6 - 11
@@ -108,8 +134,35 @@ class CampaignHud(CombatHud):
         self.console.show(not game.station_open)
         self.console.update(game)
         self._update_top(dt, game)
+        self._update_chain(dt, game)
         self._update_centre(game)
         self.prompt.set(self._prompt(game))
+
+    def _update_chain(self, dt: float, game) -> None:
+        eco = game.economy
+        t = game.stage.time
+        frame = int(t * 8)
+        raging = eco.rampage > 0
+        show = (eco.chain > 0 or raging) and not game.station_open
+        self.chain.visible = show
+        if show:
+            share = round(eco.window_share(), 2)
+            key = (eco.chain, share, raging, frame % 4 if raging or eco.chain >= eco.cap_kills else 0)
+            if key != self._chain_key:
+                self._chain_key = key
+                img = T.chain_counter(eco.chain, share, frame, rage=share if raging else None)
+                self.chain.texture = tex(img, f"chain_{'_'.join(str(v) for v in key)}")
+        # The edges burn while it lasts and fade out over its last second.
+        strength = 0.0 if not raging else min(1.0, eco.rampage)
+        self.edge.visible = strength > 0 and not game.station_open
+        if self.edge.visible:
+            k = (frame % EDGE_FRAMES, round(strength * 4) / 4)
+            texture = self._edge_tex.get(k)
+            if texture is None:
+                texture = self._edge_tex[k] = tex(T.rage_edges(VIEW_W, VIEW_H, k[1], k[0]), f"rage_edges_{k[0]}_{k[1]}")
+            self.edge.texture = texture
+        self._banner_t += dt
+        self.banner.visible = self._banner_t < BANNER_TIME and (self._banner_t < 1.0 or int(self._banner_t * 8) % 2 == 0)
 
     @staticmethod
     def _prompt(game) -> str:
@@ -208,7 +261,7 @@ class CampaignHud(CombatHud):
                 text = LOST_ALERTS[ev[1]]
             elif kind == "sentry_set":
                 where = "MOUNTED ON THE RING" if len(ev) > 4 and ev[4] == "ring" else "PLACED"
-                text = f"{SENTRY_NAME[ev[1]]} SENTRY T{ev[2]} {where}"
+                text = f"{SENTRY_NAME[ev[1]]} SENTRY LV{ev[2]} {where}"
             elif kind == "no_room":
                 text = RING_ROOM.get(ev[2], "NO ROOM HERE") if ev[1] == "ring" else NO_ROOM.get(ev[2], "NO ROOM HERE")
             elif kind == "crumble":
@@ -216,11 +269,11 @@ class CampaignHud(CombatHud):
             elif kind == "drill_back":
                 text = "DRILL PICKED UP"
             elif kind == "lasso":
-                text = {"none": "BUY A LASSO AT THE STATION (TOOLS PAGE)", "nothing": "NOTHING IN REACH TO TOW"}.get(ev[1])
+                text = {"none": "BUY THE LASSO ON THE TREE'S BASE PAGE", "nothing": "NOTHING IN REACH TO TOW"}.get(ev[1])
                 if ev[1] == "heavy":
                     text = f"TOO BIG FOR YOUR LASSO: NEEDS THE {Haul.level_name(ev[2])}"
             elif kind == "ring_none":
-                text = "YOUR RING IS ALREADY OUT" if ev[1] == "placed" else "BUY A COLLECTOR RING AT THE STATION"
+                text = "YOUR RING IS ALREADY OUT" if ev[1] == "placed" else "THE COLLECTOR RING IS ON THE TREE'S BASE PAGE"
             elif kind == "ring_set":
                 text = "COLLECTOR RING PLACED: TOW ASTEROIDS IN"
             elif kind == "ring_caught":
@@ -230,26 +283,18 @@ class CampaignHud(CombatHud):
             elif kind == "unload":
                 text = f"SOLD {int(round(ev[1]))} ORE  +{ev[2]} CR"
             elif kind == "bought":
-                name = BOUGHT.get(ev[1], ev[1].upper())
-                if ev[1] in ("repair", "ring_repair"):
-                    text = name
-                elif ev[1] == "lasso" and len(ev) > 3 and ev[3] == 1:
-                    text = f"BOUGHT: {Haul.level_name(1)}. PRESS Q BY AN ASTEROID TO TOW IT"
-                elif ev[1] == "lasso" and len(ev) > 3:
-                    text = f"UPGRADED: {Haul.level_name(ev[3])}. IT TOWS ANY ASTEROID" \
-                        if ev[3] >= Haul.max_level() else f"UPGRADED: {Haul.level_name(ev[3])}"
-                elif ev[1] == "ring":
-                    text = "BOUGHT: COLLECTOR RING. HOLD T TO PLACE IT"
-                elif ev[1].startswith("sentry_"):
-                    text = f"BOUGHT: {name} T{ev[3]}: PRESS R TO PLACE IT"
-                elif len(ev) > 3:
-                    text = f"UPGRADED: {name} LEVEL {ev[3]}"
-                elif ev[1] == "mine":
-                    text = "BOUGHT: MINE. HOLD G TO LAY IT"
-                else:
-                    text = f"BOUGHT: {name}"
+                text = self._bought(ev)
+            elif kind == "rampage":
+                text = f"RAMPAGE: DOUBLE SPEED, DAMAGE AND SHIELD FOR 10 S  +{ev[1]:,} CR"
+                kind = "rampage"
+                self._banner_t = 0.0
+                self._pop(ev[2], ev[3], ev[1], " CR")
+            elif kind == "rampage_end":
+                text = "RAMPAGE OVER"
+            elif kind == "drill_moved":
+                text = "THE RING MOVED A DRILL TO A FRESH ASTEROID"
             elif kind == "empty" and ev[1] == "missile":
-                text = "OUT OF MISSILES: BUY MORE AT THE STATION"
+                text = "MISSILES RELOADING"
             elif kind == "empty" and ev[1] == "laser":
                 text = "LASER RECHARGING"
             elif kind == "bounty":
@@ -263,6 +308,35 @@ class CampaignHud(CombatHud):
             self._plate("alert_back", text_width(self.alert.text) + 12, "alert", VIEW_H - 25 - 15, "console_black")
         if self.alert_back is not None:
             self.alert_back.visible = show
+
+    @staticmethod
+    def _bought(ev) -> str:
+        from ..combat.tree import BRANCHES
+        key = ev[1]
+        if key in BRANCHES and len(ev) > 3:
+            node = BRANCHES[key]["nodes"][ev[3] - 1]
+            title = node.get("title", node["name"])
+            if node.get("ring"):
+                return f"BOUGHT: {title}. HOLD T TO PLACE IT"
+            if node.get("lasso") == 1:
+                return f"BOUGHT: {title}. PRESS Q BY AN ASTEROID TO TOW IT"
+            if node.get("unlock"):
+                return f"UNLOCKED: {title}. BUILD THEM ON THE BASE PAGE"
+            if node.get("signature") == "laser":
+                return "BOUGHT: LASER. PRESS 4, HOLD FIRE TO CHARGE"
+            if key == "sniper" and ev[3] == 1:
+                return "BOUGHT: SNIPER. PRESS 2"
+            return f"BOUGHT: {title}"
+        name = BOUGHT.get(key, key.upper())
+        if key == "repair":
+            return name
+        if key.startswith("sentry_"):
+            return f"BOUGHT: {name}. PRESS R TO PLACE IT"
+        if key == "mine":
+            return "BOUGHT: MINE. HOLD G TO LAY IT"
+        if key == "ring":
+            return "BOUGHT: NEW COLLECTOR RING. HOLD T TO PLACE IT"
+        return f"BOUGHT: {name}"
 
     def _pop(self, x: float, y: float, amount: int, unit: str = "") -> None:
         if len(self.pops) >= POP_MAX:
@@ -354,6 +428,7 @@ class CampaignHud(CombatHud):
     # ------------------------------------------------------------ drawing
 
     def draw(self) -> None:
+        self.edges.draw(pixelated=True)
         self.marks.draw(pixelated=True)
         self.arrows.draw(pixelated=True)
         self.sprites.draw(pixelated=True)

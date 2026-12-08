@@ -1,10 +1,7 @@
-"""Your ship's upgrades in Secure the Base: shield, armor, boost, auto cannon and sniper power, and
-the lasso (how big an asteroid it tows: see `haul.py`).
-
-Each has levels bought in order at the station (`shop.py`): as many as its `prices` list in
-`data/shop.json` is long (3 today, but an upgrade can have just one). This module holds the levels
-you own, puts them into effect on the stage, and runs the boost meter. Every number comes from the
-`upgrades` block of `data/shop.json`. No graphics.
+"""Your ship's upgrades in Secure the Base, from the upgrade tree (`tree.py`, sprint 14): boost,
+sniper power, auto cannon fire rate, hull, shield and the lasso, plus the bonuses that come with
+them. This module puts what the tree adds up to into effect on the stage, and runs the boost meter.
+Every number comes from `data/tree.json` (the boost meter's from `data/shop.json`). No graphics.
 """
 
 from __future__ import annotations
@@ -12,86 +9,90 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..settings import Tuning
-from .specs import SHOP
+from .specs import DEFENSE, SHOP, TREE
+from .tree import Tree, nodes
 
-UPGRADES = tuple(SHOP["upgrades"])       # shield, armor, boost, auto, sniper, lasso, ...
-
-
-def spec(key: str) -> dict:
-    return SHOP["upgrades"][key]
-
-
-def max_level(key: str) -> int:
-    """How many levels an upgrade has: one for each price in its `prices` list."""
-    return len(spec(key)["prices"])
+# What older code (the console, the play log) calls each upgrade, and the tree branch behind it.
+NAMES = {"boost": "boost", "sniper": "sniper", "auto": "auto", "armor": "hull", "hull": "hull",
+         "shield": "shield", "mining": "mining", "sentry": "sentry"}
 
 
 class Gear:
-    def __init__(self, stage) -> None:
+    def __init__(self, stage, tree: Tree | None = None) -> None:
         self.stage = stage
-        self.levels = {k: 0 for k in UPGRADES}
+        self.tree = tree or Tree()
         self.boost = 1.0              # the boost meter, 0 to 1
         self.boosting = False         # boosting this step
         self.since_boost = 99.0       # seconds since you last boosted
+        self.rage = 1.0               # the rampage's speed factor (economy.py sets it)
         self.apply()
 
     def level(self, key: str) -> int:
-        return self.levels[key]
+        if key == "lasso":
+            return int(self.tree.last("mining", "lasso", 0))
+        return self.tree.level(NAMES.get(key, key))
 
-    def next_price(self, key: str) -> int | None:
-        """What the next level costs, or None at its top level."""
-        lv = self.levels[key]
-        return None if lv >= max_level(key) else int(spec(key)["prices"][lv])
+    @property
+    def levels(self) -> dict[str, int]:
+        return {k: self.tree.level(k) for k in self.tree.owned}
 
     def max_level(self, key: str) -> int:
-        return max_level(key)
+        return len(nodes(NAMES.get(key, key)))
 
     def raise_level(self, key: str) -> None:
-        self.levels[key] = min(max_level(key), self.levels[key] + 1)
+        """Take the next node of a branch for free (tests and the self-test)."""
+        self.tree.buy(NAMES.get(key, key))
+        self.after_buy(NAMES.get(key, key))
+
+    def after_buy(self, branch: str) -> None:
         self.apply()
-        if key == "shield":
+        if branch == "shield":
             self.stage.shield = self.stage.shield_max      # a new shield comes fully charged
-        if key == "boost":
+        if branch == "boost":
             self.boost = 1.0
 
     def apply(self) -> None:
-        """Put the levels you own into effect on the stage."""
+        """Put what the tree adds up to into effect on the stage."""
         st = self.stage
-        lv = self.levels
-        if lv["shield"]:
-            s = spec("shield")
-            i = lv["shield"] - 1
-            st.shield_max = float(s["strength"][i])
-            st.shield_delay = float(s["delay"][i])
-            st.shield_regen = float(s["regen"][i])
-            st.shield_level = lv["shield"]
+        t = self.tree
+        lv = t.level("shield")
+        if lv:
+            st.shield_max = float(t.last("shield", "strength"))
+            st.shield_delay = float(t.last("shield", "delay")) * max(0.0, 1.0 - t.bonus("recharge"))
+            st.shield_regen = float(t.last("shield", "regen"))
+            st.shield_level = min(3, lv)
             st.shield = min(st.shield, st.shield_max)
         else:
             st.shield_max = 0.0
             st.shield = 0.0
-        st.armor_block = float(spec("armor")["block"][lv["armor"]])
-        for weapon in ("auto", "sniper"):
-            st.damage_mult[weapon] = 1.0 if not lv[weapon] else float(spec(weapon)["damage"][lv[weapon] - 1])
-        pierce = spec("sniper").get("pierce")
-        if lv["sniper"] and pierce:
-            st.sniper_pierce = int(pierce[lv["sniper"] - 1])
-
-    @property
-    def mass_factor(self) -> float:
-        return float(spec("armor")["mass"][self.levels["armor"]])
+        hull_max = float(t.last("hull", "hull", DEFENSE["hull"]))
+        if hull_max != st.hull_max:
+            st.hull = min(hull_max, st.hull + max(0.0, hull_max - st.hull_max))   # new plating comes whole
+            st.hull_max = hull_max
+        st.armor_block = t.bonus("block", float(TREE["start_block"]))
+        st.damage_mult["auto"] = 1.0
+        st.damage_mult["sniper"] = float(t.last("sniper", "damage", 1.0))
+        pierce = t.last("sniper", "pierce")
+        if pierce is not None:
+            st.sniper_pierce = int(pierce)
+        rate = t.last("auto", "fire_rate")
+        if rate is None:
+            st.fire_rate.pop("auto", None)
+        else:
+            st.fire_rate["auto"] = float(rate)
+        st.player_power = 1.0 + t.bonus("ship_damage")
 
     @property
     def boost_gain(self) -> float:
-        lv = self.levels["boost"]
-        return 0.0 if not lv else float(spec("boost")["gain"][lv - 1])
+        return float(self.tree.last("boost", "gain", 0.0))
 
     # ------------------------------------------------------------ each step
 
     def step_boost(self, dt: float, want: bool) -> bool:
         """Drain the meter while you hold boost, refill it after a pause. Returns whether the
         ship is boosting this step."""
-        s = spec("boost")
-        on = want and self.levels["boost"] > 0 and self.boost > 0
+        s = SHOP["boost"]
+        on = want and self.tree.level("boost") > 0 and self.boost > 0
         if on:
             self.boost = max(0.0, self.boost - dt / float(s["seconds"]))
             self.since_boost = 0.0
@@ -103,11 +104,10 @@ class Gear:
         return on
 
     def flight(self, tuning: Tuning) -> Tuning:
-        """The flight settings for this step: more thrust and top speed while boosting, more mass
-        with heavier armor."""
-        mass = tuning.mass * self.mass_factor
-        if not self.boosting:
-            return tuning if mass == tuning.mass else replace(tuning, mass=mass)
-        k = 1.0 + self.boost_gain
-        return replace(tuning, mass=mass, thrust_main=tuning.thrust_main * k, thrust_side=tuning.thrust_side * k,
+        """The flight settings for this step: more thrust and top speed while boosting, and twice
+        both in a rampage."""
+        k = (1.0 + self.boost_gain if self.boosting else 1.0) * self.rage
+        if k == 1.0:
+            return tuning
+        return replace(tuning, thrust_main=tuning.thrust_main * k, thrust_side=tuning.thrust_side * k,
                        thrust_retro=tuning.thrust_retro * k, top_speed=tuning.top_speed * k)

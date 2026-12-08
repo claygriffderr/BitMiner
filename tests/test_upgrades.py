@@ -1,16 +1,17 @@
-"""Sprint 8: the 3-level upgrades, explosive mines and sentries in Secure the Base."""
+"""Sprint 8, reworked in sprint 14: tree upgrades in play, explosive mines and sentries in Secure the Base."""
 
 import math
 
 import pytest
 
 from bitminer.combat.campaign import Campaign
-from bitminer.combat.specs import MINES, SENTRIES, SHOP, WEAPONS
+from bitminer.combat.specs import MINES, SENTRIES, SHOP, TREE, WEAPONS
+from bitminer.combat.tree import nodes
 from bitminer.flight import Controls
 from bitminer.settings import Tuning
 
 DT = 1 / 60
-UP = SHOP["upgrades"]
+BOOST = SHOP["boost"]
 
 
 class Quiet:
@@ -21,9 +22,11 @@ class Quiet:
         pass
 
 
-def campaign(credits: int = 0) -> Campaign:
+def campaign(credits: int = 0, sentries: bool = False) -> Campaign:
     game = Campaign(Quiet(), Quiet(), Tuning(), scale=3)
     game.credits = credits
+    if sentries:
+        game.tree.owned["sentry"] = 3        # every sentry kind unlocked (they stay level 1)
     return game
 
 
@@ -42,17 +45,15 @@ def open_space(game: Campaign, dx: float = 1500.0) -> None:
 # ------------------------------------------------------------ upgrades
 
 
-def test_upgrades_go_up_one_level_at_a_time_at_rising_prices():
+def test_main_nodes_go_up_one_at_a_time_at_rising_prices():
     game = campaign(100_000)
-    for key in ("shield", "armor", "boost", "auto"):
-        prices = [int(p) for p in UP[key]["prices"]]
+    for key in ("shield", "hull", "boost", "auto", "sniper", "mining", "sentry"):
+        prices = [int(n["price"]) for n in nodes(key)[:3]]
         assert prices == sorted(prices) and prices[2] > prices[0] * 4
         for lv in range(3):
-            o = game.shop.offer(key)
-            assert o.upgrade and o.level == lv and o.price == prices[lv]
+            assert game.tree.next_price(key) == prices[lv]
             assert game.shop.buy(key)
         assert game.gear.level(key) == 3
-        assert game.shop.offer(key).blocked == "MAX" and not game.shop.buy(key)
 
 
 def test_you_start_with_no_shield_and_buying_one_charges_it():
@@ -60,46 +61,50 @@ def test_you_start_with_no_shield_and_buying_one_charges_it():
     st = game.stage
     assert st.shield_max == 0 and st.shield == 0
     game.shop.buy("shield")
-    assert st.shield_max == UP["shield"]["strength"][0] and st.shield == st.shield_max
+    assert st.shield_max == nodes("shield")[0]["strength"] and st.shield == st.shield_max
     assert st.shield_level == 1
     game.shop.buy("shield")
-    assert st.shield_max == UP["shield"]["strength"][1] and st.shield_level == 2
+    assert st.shield_max == nodes("shield")[1]["strength"] and st.shield_level == 2
 
 
 def test_stronger_shields_recharge_more_slowly():
-    up = UP["shield"]
-    assert list(up["delay"]) == sorted(up["delay"])
-    assert list(up["regen"]) == sorted(up["regen"], reverse=True)
+    main = nodes("shield")[:3]
+    assert [n["delay"] for n in main] == sorted(n["delay"] for n in main)
+    assert [n["regen"] for n in main] == sorted((n["regen"] for n in main), reverse=True)
 
 
-def test_armor_stops_more_of_each_hit_and_adds_mass():
+def test_the_hull_branch_blocks_more_of_each_hit():
     game = campaign(100_000)
     st = game.stage
     start = st.armor_factor
-    assert start == pytest.approx(1 - UP["armor"]["block"][0])
-    game.shop.buy("armor")
+    assert start == pytest.approx(1 - TREE["start_block"])
+    game.shop.buy("hull")
+    game.shop.buy("hull")
     assert st.armor_factor < start
     st.invulnerable = 0
     before = st.hull
     st.damage_player(10, st.ship.x + 5, st.ship.y)
-    assert before - st.hull == pytest.approx(10 * (1 - UP["armor"]["block"][1]))
-    assert game.gear.flight(game.tuning).mass == pytest.approx(game.tuning.mass * UP["armor"]["mass"][1])
+    assert before - st.hull == pytest.approx(10 * (1 - nodes("hull")[1]["bonus"]["block"]))
 
 
-def test_auto_cannon_and_sniper_hit_harder_and_the_sniper_pierces_more():
+def test_the_auto_cannon_fires_faster_and_the_sniper_hits_harder_and_pierces_more():
     game = campaign(100_000)
     st = game.stage
     game.shop.buy("auto")
-    st.fire_auto()
-    assert st.shots[-1].damage == pytest.approx(WEAPONS["auto"]["damage"] * UP["auto"]["damage"][0])
-    game.shop.buy("sniper")                      # the gun first
-    assert game.shop.offer("sniper").level == 0
-    game.shop.buy("sniper")
-    game.shop.buy("sniper")
+    assert game.arsenal.rate("auto") == nodes("auto")[0]["fire_rate"]
+    for _ in range(2):
+        game.shop.buy("sniper")
     st.fire_sniper()
     shot = st.shots[-1]
-    assert shot.damage == pytest.approx(WEAPONS["sniper"]["damage"] * UP["sniper"]["damage"][1])
-    assert shot.pierce == UP["sniper"]["pierce"][1] == 5
+    assert shot.damage == pytest.approx(WEAPONS["sniper"]["damage"] * nodes("sniper")[1]["damage"])
+    assert shot.pierce == nodes("sniper")[1]["pierce"] == 4
+    # The sniper nodes' bonuses (+5% then +10%) land on every hit from your ship's guns, not sentries'.
+    e = st.spawn("tank", st.ship.x + 900, st.ship.y, warp=False)
+    hp = e.health
+    st.damage_enemy(e, 10, e.x, e.y, source="auto")
+    assert hp - e.health == pytest.approx(11.5)
+    st.damage_enemy(e, 10, e.x, e.y, source="sentry_auto")
+    assert hp - e.health == pytest.approx(21.5)
 
 
 def test_boost_needs_buying_drains_while_held_and_refills_after_a_pause():
@@ -113,14 +118,14 @@ def test_boost_needs_buying_drains_while_held_and_refills_after_a_pause():
     assert not gear.boosting                     # only while you fly
     for _ in range(round(1.0 / DT)):
         game.step(DT, fly, False, None, boost=True)
-    assert gear.boosting and gear.boost == pytest.approx(1 - 1.0 / UP["boost"]["seconds"], abs=0.03)
+    assert gear.boosting and gear.boost == pytest.approx(1 - 1.0 / BOOST["seconds"], abs=0.03)
     tuned = gear.flight(game.tuning)
-    assert tuned.top_speed == pytest.approx(game.tuning.top_speed * (1 + UP["boost"]["gain"][0]))
+    assert tuned.top_speed == pytest.approx(game.tuning.top_speed * (1 + nodes("boost")[0]["gain"]))
     low = gear.boost
-    for _ in range(round((UP["boost"]["delay"] - 0.3) / DT)):
+    for _ in range(round((BOOST["delay"] - 0.3) / DT)):
         game.step(DT, Controls(), False, None)
     assert gear.boost == pytest.approx(low)      # still waiting out the pause
-    for _ in range(round((UP["boost"]["refill"] + 0.6) / DT)):
+    for _ in range(round((BOOST["refill"] + 0.6) / DT)):
         game.step(DT, Controls(), False, None)
     assert gear.boost == 1.0
 
@@ -226,24 +231,19 @@ def test_your_ship_never_sets_off_your_mines():
 # ------------------------------------------------------------ sentries
 
 
-def test_sentries_cost_more_for_each_kind_and_tier():
+def test_sentries_cost_more_for_each_kind_and_grow_with_the_sentry_branch():
     game = campaign()
-    prices = {k: [game.shop.sentry_price(k, t) for t in (1, 2, 3)]
-              for k in ("sentry_auto", "sentry_sniper", "sentry_missile")}
-    for row in prices.values():
-        assert row == sorted(row)
-    assert prices["sentry_auto"][0] < prices["sentry_sniper"][0] < prices["sentry_missile"][0]
-    for gun in ("auto", "sniper", "missile"):
-        health = SENTRIES[gun]["health"]
-        assert list(health) == sorted(health) and health[0] < health[2]
+    prices = [game.shop.sentry_price(k) for k in ("sentry_auto", "sentry_sniper", "sentry_missile")]
+    assert prices == sorted(prices) and prices[0] < prices[2]
+    for row in [SENTRIES["power"], SENTRIES["speed"]] + [SENTRIES[g]["health"] for g in ("auto", "sniper", "missile")]:
+        assert list(row) == sorted(row) and row[0] < row[2]
 
 
-def test_buying_a_sentry_at_the_picked_tier_then_placing_it_with_r():
+def test_buying_a_sentry_then_placing_it_with_r_and_levelling_every_sentry_up():
     game = campaign(10_000)
-    game.shop.pick_tier("sentry_sniper", 2)
-    assert game.shop.offer("sentry_sniper").price == game.shop.sentry_price("sentry_sniper", 2)
+    game.shop.buy("sentry")
+    game.shop.buy("sentry")
     assert game.shop.buy("sentry_sniper")
-    assert game.credits == 10_000 - game.shop.sentry_price("sentry_sniper", 2)
     assert game.defenses.carried == [("sniper", 2)]
     open_space(game)
     events = game.step(DT, Controls(), False, None, place_sentry=True)
@@ -251,10 +251,12 @@ def test_buying_a_sentry_at_the_picked_tier_then_placing_it_with_r():
     assert s.gun == "sniper" and s.tier == 2 and s.max_health == SENTRIES["sniper"]["health"][1]
     assert any(ev[0] == "sentry_set" for ev in events) and not game.defenses.carried
     assert s in game.stage.structures
+    game.shop.buy("sentry")
+    assert s.tier == 3 and s.max_health == SENTRIES["sniper"]["health"][2]
 
 
 def test_no_sentry_on_top_of_home_base_or_another_sentry():
-    game = campaign(100_000)
+    game = campaign(100_000, sentries=True)
     game.shop.buy("sentry_auto")
     game.shop.buy("sentry_auto")
     st = game.stage
@@ -269,7 +271,7 @@ def test_no_sentry_on_top_of_home_base_or_another_sentry():
 
 @pytest.mark.parametrize("gun", ["auto", "sniper", "missile"])
 def test_a_sentry_turns_to_the_nearest_enemy_and_kills_it(gun):
-    game = campaign(100_000)
+    game = campaign(100_000, sentries=True)
     game.shop.buy("sentry_" + gun)
     open_space(game)
     game.step(DT, Controls(), False, None, place_sentry=True)
@@ -290,7 +292,7 @@ def test_a_sentry_turns_to_the_nearest_enemy_and_kills_it(gun):
 
 
 def test_sentry_hits_dont_give_your_position_away():
-    game = campaign(100_000)
+    game = campaign(100_000, sentries=True)
     game.shop.buy("sentry_auto")
     open_space(game)
     game.step(DT, Controls(), False, None, place_sentry=True)
@@ -305,7 +307,7 @@ def test_sentry_hits_dont_give_your_position_away():
 
 
 def test_enemies_can_destroy_a_sentry():
-    game = campaign(100_000)
+    game = campaign(100_000, sentries=True)
     game.shop.buy("sentry_auto")
     open_space(game)
     game.step(DT, Controls(), False, None, place_sentry=True)
@@ -320,7 +322,7 @@ def test_enemies_can_destroy_a_sentry():
 
 
 def test_enemies_remember_a_sentry_they_fly_past_and_raid_it():
-    game = campaign(100_000)
+    game = campaign(100_000, sentries=True)
     game.shop.buy("sentry_auto")
     open_space(game)
     game.step(DT, Controls(), False, None, place_sentry=True)
@@ -335,7 +337,7 @@ def test_enemies_remember_a_sentry_they_fly_past_and_raid_it():
 
 
 def test_the_most_sentries_you_can_have():
-    game = campaign(10_000_000)
+    game = campaign(10_000_000, sentries=True)
     most = int(SENTRIES["max_out"])
     while game.shop.can_buy("sentry_auto"):
         game.shop.buy("sentry_auto")

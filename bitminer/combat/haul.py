@@ -91,7 +91,7 @@ class CollectorRing(Structure):
 
 
 def lasso_spec() -> dict:
-    return SHOP["upgrades"]["lasso"]
+    return SHOP["lasso"]
 
 
 def ring_wall() -> float:
@@ -426,7 +426,8 @@ class Haul:
         if not free:
             return None
         k = free[0]
-        gun, tier = d.carried.pop(0)
+        gun, _ = d.carried.pop(0)
+        tier = d.level
         x, y = ring.mount_point(k)
         s = Sentry("sentry", x, y, radius=float(SENTRIES["radius"]), health=1.0, max_health=1.0, uid=st.uid(),
                    gun=gun, tier=tier, angle=ship.angle, host=ring)
@@ -472,6 +473,9 @@ class Haul:
         g = self.game
         for k in range(len(ring.lit)):
             ring.lit[k] = max(0.0, ring.lit[k] - dt)
+        # It mends slowly once it has gone `mend_delay` seconds without a hit.
+        if ring.health < ring.max_health and ring.since_hit >= float(HAUL.get("mend_delay", 10)):
+            ring.health = min(ring.max_health, ring.health + float(HAUL.get("mend_rate", 0)) * dt)
         # Catch loose asteroids that drift into the field.
         if -1 in ring.slots:
             idx, dx, dy = f.near(ring.x, ring.y, FIELD_R, FIELD_R)
@@ -531,11 +535,35 @@ class Haul:
                 node = p[2]
                 ring.lit[node] = float(HAUL["node_lit"])
                 g.credits += int(p[4])
+                g.economy.earned["mining"] += int(p[4])
                 nx, ny = ring.node_point(node)
                 st.events.append(("ring_sale", int(p[4]), nx, ny))
             else:
                 keep.append(p)
         ring.pulses = keep
+
+    def fresh_rock(self, dry: int) -> int | None:
+        """Another asteroid in your ring with ore left, for the drills of `dry` (which just ran out),
+        or None."""
+        ring = self.ring
+        if ring is None or not ring.alive or dry not in ring.slots:
+            return None
+        f = self.stage.field
+        g = self.game
+        best, most = None, -1.0
+        for j in ring.slots:
+            if j < 0 or j == dry or f.gone[j]:
+                continue
+            pool = g.rocks.get(j)
+            if pool is not None:
+                left = pool.left
+            elif f.ore[j]:
+                left = float(f.size[j]) ** 2
+            else:
+                continue
+            if left > 1e-6 and left > most:
+                best, most = j, left
+        return best
 
     # ------------------------------------------------------------ drills floating free
 

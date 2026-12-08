@@ -17,6 +17,7 @@ from bitminer.sim import load_spec
 from bitminer.sim.__main__ import main, parse
 from bitminer.sim.bot import RING_STAND, Act, Bot, parse_item
 from bitminer.sim.report import judge, render, summarise
+from bitminer.combat.tree import BRANCHES
 from bitminer.sim.run import crossover, marks, play, run_batch
 
 SPEC = load_spec()
@@ -63,7 +64,7 @@ def test_the_data_file_explains_itself_and_has_the_three_players():
 
 
 def test_the_shopping_list_only_names_things_the_guide_plans_for():
-    known = set(SHOP["items"]) | set(SHOP["upgrades"]) | {"drill_yield"}
+    known = set(SHOP["items"]) | set(BRANCHES) | {"sentry_" + k for k in SHOP["sentries"]}
     for phase, items in SPEC["plan"].items():
         assert phase in ("early", "mid", "late")
         for item in items:
@@ -90,7 +91,7 @@ def test_a_game_reports_everything_the_guide_asks_for(short_game):
     g = short_game
     assert len(g["mining"]) == len(g["combat"]) == len(g["out"]) == len(g["balance"]) == 4
     assert sum(g["mining"]) > 200                 # one drill digs 120 a minute
-    assert g["purchases"][0]["key"] == "sniper" and g["bought"]["sniper"] < 3.0
+    assert g["purchases"][0]["key"] == "sniper" and g["bought"]["sniper 1"] < 4.0
     assert g["waves"][0]["n"] == 1 and g["waves"][0]["size"] == 4
     assert g["waves"][0]["killed"] + g["waves"][0]["home"] <= 4
     assert sum(g["kills"].values()) >= 1 and sum(g["combat"]) > 0
@@ -138,7 +139,7 @@ def test_the_bot_sets_its_drill_and_sells_ore_by_hand():
 
 
 def test_the_bot_sets_the_ring_tows_ore_into_it_and_lets_it_sell():
-    game, bot = scene(buy=["drill"] * 3 + ["lasso"] * 2 + ["ring", "boost"])
+    game, bot = scene(buy=["drill"] * 3 + ["mining"] * 3 + ["boost"])
     seen = run(game, bot, 150)
     ring = game.haul.ring
     assert game.haul.has_ring() and game.haul.rings_carried == 0
@@ -149,7 +150,7 @@ def test_the_bot_sets_the_ring_tows_ore_into_it_and_lets_it_sell():
 
 
 def test_the_bot_pulls_a_useless_rock_out_of_the_ring():
-    game, bot = scene(buy=["lasso"] * 2 + ["ring"])
+    game, bot = scene(buy=["mining"] * 3)
     run(game, bot, 12)
     ring = game.haul.ring
     assert game.haul.has_ring()
@@ -180,7 +181,8 @@ def test_the_bot_looks_further_out_once_the_ore_near_home_is_gone():
 
 
 def test_the_bot_leaves_the_ring_to_fight():
-    game, bot = scene(buy=["ring"])
+    game, bot = scene()
+    game.haul.rings_carried = 1                   # a ring but no lasso, so it has nothing to tow
     run(game, bot, 12)
     ring = game.haul.ring
     assert game.haul.has_ring()
@@ -256,7 +258,7 @@ def test_the_report_covers_the_marks_income_purchases_waves_and_cost(short_game)
     assert summary["games"] == 2 and summary["seeds"] == [1, 2]
     assert [m["key"] for m in summary["marks"]] == [m["key"] for m in SPEC["marks"]]
     assert summary["income"][0]["mining"] > 0
-    assert summary["bought"][0]["item"] == "sniper"
+    assert summary["bought"][0]["item"] == "sniper 1"
     assert summary["waves"][0]["n"] == 1
     json.dumps(summary)
     text = render(summary)
